@@ -102,8 +102,9 @@ The physical link discovery and visualization lifecycle operates completely auto
 
 ---
 
-## 📊 5. Scope-to-Implementation Progress Tracker
+## 5. Active requirement scope
 
+<<<<<<< HEAD
 Based on [`docs/product-future-scope.md`](docs/product-future-scope.md):
 
 ### Release A — Inventory and Monitoring Foundation
@@ -160,6 +161,14 @@ Based on [`docs/product-future-scope.md`](docs/product-future-scope.md):
 | NTP sync alert (#9) | P2 | 🔴 Not started | `ntp_skew_seconds` column exists in `device_health_metrics`. |
 
 ---
+=======
+The active scope is limited to clauses 1–13 of the supplied PRL specification.
+The canonical clause-by-clause compliance status and remaining work are in
+[docs/client-requirements-gap-plan.md](docs/client-requirements-gap-plan.md).
+No former product wishlist or roadmap item outside those clauses is an active
+requirement or delivery commitment. The feature and API sections below describe
+existing implementation only.
+>>>>>>> feat/commercial-nms-adoption
 
 ## 🌐 6. REST API Surface
 
@@ -230,9 +239,10 @@ duplicates.
 
 ---
 
-## 9. Future work
+## 9. Scope boundary
 
-The full intended product scope and sequencing belong in
-[`docs/product-future-scope.md`](docs/product-future-scope.md). This status file
-records implementation state and known constraints; planned items there are
-not delivered capabilities.
+Only the pasted PRL specification clauses 1–13 define active requirements.
+Items outside those clauses are out of scope unless PRL approves them in
+writing. See [docs/product-future-scope.md](docs/product-future-scope.md) for
+the current scope statement and [docs/client-requirements-gap-plan.md](docs/client-requirements-gap-plan.md)
+for the compliance matrix.
