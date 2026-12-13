@@ -18,7 +18,8 @@ current behavior.
   provided through a protected management interface. `NMS_BIND_ADDRESS` changes
   both published addresses.
 - Put the UI behind approved TLS and an identity gateway before allowing remote
-  operator access; the application currently has one shared bootstrap identity.
+  operator access. The application currently supports local users and
+  application-managed roles, not organizational SSO or MFA.
 - Keep middleware port 8080 internal. Compose exposes it to attached containers
   but does not publish it on the host.
 - Enforce customer firewall egress rules. The device-facing Compose bridge is
@@ -29,13 +30,13 @@ current behavior.
 
 ## Priority 2: Credentials and session management
 
-- Move DB, bootstrap, SNMP, and Grafana secrets from a local `.env` workflow to
+- Move DB, JWT signing, SNMP, and Grafana secrets from a local `.env` workflow to
   the deployment's approved secret manager or Docker secrets.
 - Rotate all development credentials before a customer pilot. Use per-device
   SNMPv3 credentials where supported; current Telegraf configuration uses a
   shared SNMPv2c community.
-- Replace shared bootstrap-token identity with named users, role-based
-  authorization, and an approved identity provider if required.
+- Integrate an approved identity provider and phishing-resistant MFA if
+  required; local accounts and role-based authorization are now implemented.
 - Configure a persistent, protected Grafana `secret_key` and verify secure
   cookies under the actual TLS proxy.
 - Continue to disable Grafana sign-up and anonymous access; verify the effective

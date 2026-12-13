@@ -3,6 +3,8 @@
 > **Internal note:** This is a draft for review, not a compliance declaration
 > or a binding delivery commitment. Replace bracketed fields and get technical,
 > procurement, security, and delivery-owner approval before sending.
+> This draft reflects the current implementation after adding named local
+> accounts and RBAC; re-check the compliance matrix before sending.
 
 ## Recommended position
 
@@ -41,10 +43,10 @@ provides a foundation for inventory, basic telemetry, polling-based alarms,
 device views, and LLDP topology, but it is not currently an OEM-supported or
 commercially established NMS and does not currently provide the full switch
 configuration, VLAN/policy deployment, firmware lifecycle, full person-level
-audit and SIEM controls, notification, or NTA scope in the specification. A
-basic metadata audit log for authentication and API activity is now present,
-but it attributes users only to the shared bootstrap account and does not
-provide before/after change diffs or protected external retention.
+audit and SIEM controls, notification, or NTA scope in the specification.
+Named local accounts and permission-based roles are now available, and the
+metadata audit log attributes events to those accounts, but it does not provide
+before/after change diffs or protected external retention.
 
 Accordingly, we will not represent NMS as fully compliant with the
 OEM/commercial-product requirements or claim that planned features are already
@@ -158,6 +160,67 @@ Regards,
 [Name]  
 [Title / Organization]  
 [Contact details]
+
+## Switch configuration requirements follow-up (2026-12-09)
+
+> **Draft only:** This follow-up has not been confirmed as sent. Replace the
+> client and sender placeholders before use. Do not send credentials by email.
+
+**Subject: Confirming switch configuration requirements and current NMS capability**
+
+Dear [Client Name],
+
+We’re defining the switch-configuration scope for the NMS and would like to
+confirm your requirements before extending the current capability.
+
+**Implemented so far:** NMS can identify supported switch software from recent
+SNMP system data. For the **ATS-3900-24P6X running AOS 3.3.1.1**, it can
+generate and save reviewable command drafts for VLAN creation and access/trunk
+port VLAN membership.
+
+**Current limitation:** These are drafts only. NMS does not connect to the
+switch or apply commands. Configuration backup, change comparison,
+verification, and rollback are not implemented. This is not yet full
+configuration management for all switch parameters.
+
+Could you please confirm:
+
+1. The exact switch models and firmware versions in scope. Our current
+   ATS-3900-24P6X profile is for AOS 3.3.1.1.
+2. Which configuration areas and parameters you need managed—for example,
+   VLANs, ports, spanning tree, link aggregation, routing, ACLs, QoS, security,
+   or management services. Please identify mandatory items and priorities.
+3. How changes should be controlled: approvals, maintenance windows,
+   single-device or bulk changes, pre/post-change checks, configuration
+   backups, and rollback.
+4. The supported management method and relevant vendor command/API references.
+   A redacted sample configuration would also help us map the required
+   settings and verification steps.
+5. Your acceptance criteria and preferred lab or test-switch arrangements.
+
+Please **do not send passwords, community strings, or other credentials by
+email**; we can coordinate an approved secure method if device access is
+needed.
+
+Once we agree on the model, firmware, required settings, and acceptance
+criteria, we can validate the supported configuration scope and propose the
+next implementation milestone. Until then, we can’t claim that NMS manages
+every configurable parameter.
+
+Kind regards,
+[Your Name]
+
+### Internal planning context (not client-confirmed)
+
+- Discussion date: 2026-12-09.
+- Primary user: network engineer configuring switches safely.
+- Target model: ATS-3900-24P6X; exact deployed firmware still needs
+  confirmation. The existing command profile is limited to AOS 3.3.1.1.
+- Desired milestone date: 2027-01-15.
+- The first measurable milestone should be based on an agreed list of required
+  parameters, with each item mapped to commands/API, read-back verification,
+  and testing. Do not describe the draft-only VLAN workflow as full
+  configuration management.
 
 ## Internal work required before sending or committing
 

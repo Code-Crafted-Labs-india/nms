@@ -85,7 +85,8 @@ The detailed writer/consumer caveats are in
 | `handlers/dashboard.go` | `GET /api/v1/dashboard` — overview, devices, events, metrics, topology. | ✅ Implemented |
 | `handlers/devices.go` | `POST/PUT/DELETE /api/devices` — device CRUD. Updated to include location metadata and proper Cisco NCS 540 catalog validation. | ✅ Updated |
 | `handlers/inventory.go` | `GET /api/v1/devices` — paginated/filtered fleet inventory. `GET /api/v1/devices/{id}` — full device detail. `POST /api/v1/alarms/{id}/resolve` — manual alarm resolution. | ✅ New (2026-10-01) |
-| `handlers/security.go` | Shared bootstrap-token session auth, CSRF, same-origin checks, and security headers. Per-user RBAC is not implemented. | ✅ Implemented baseline |
+| `handlers/security.go` | Username/password login, Argon2id verification, signed JWT sessions with database-backed single-session revocation, CSRF, same-origin checks, and security headers. | ✅ Implemented baseline |
+| `handlers/rbac.go` | Built-in administrator bootstrap, fixed permission catalog, custom-role CRUD, user lifecycle, server-side authorization, and last-admin protection. | ✅ Implemented baseline |
 | `main.go` | Orchestration: bootstraps DB, background workers, alarm engine (6 strategies), and REST API mux. | ✅ Implemented |
 
 ---
@@ -115,7 +116,8 @@ Based on [`docs/product-future-scope.md`](docs/product-future-scope.md):
 | Device overview tab | P0 | ✅ Done | `GET /api/v1/devices/{id}` — identity, reachability, CPU/mem, alarm count. |
 | Device interfaces tab | P0 | ✅ Done | Returns per-interface oper/admin/speed/rx/tx/errors/optical in device detail response. |
 | Device events/alarms tab | P0 | ✅ Done | Returns last 50 alarms (resolved + open) per device. Manual resolve via `POST /api/v1/alarms/{id}/resolve`. |
-| Audit trail for device administration | P0 | 🟡 Partial | Metadata-only login/authentication and API activity events are stored in `audit_events`; authenticated operators can read paginated events at `GET /api/v1/audit`. Shared bootstrap authentication means events identify only `bootstrap-admin`, not a person. Field-level before/after diffs, SIEM forwarding, retention controls, and tamper protection remain pending. |
+| Local authentication and RBAC | P0 | ✅ Implemented baseline | One-time CLI bootstrap creates the first admin. Named users, custom roles from the fixed permission catalog, Argon2id hashes, JWT cookies, CSRF, per-request DB session validation, and one active session per user are implemented. Organizational SSO/MFA remains future scope. |
+| Audit trail for device administration | P0 | 🟡 Partial | Metadata-only login/authentication and API activity events are stored in `audit_events`; authenticated operators can read paginated events at `GET /api/v1/audit`, attributed to named local users. Field-level before/after diffs, SIEM forwarding, retention controls, and tamper protection remain pending. |
 | Canonical device/interface telemetry normalization | P0 | 🟡 Partial | Telegraf → TimescaleDB raw. Go discovery normalizes devices. Interface join in alarm queries exists but not fully canonical. |
 | Inventory-driven ICMP and SNMP polling | P0 | 🟡 Partial | ICMP sweeps are inventory-driven (`ping` pkg). Telegraf targets for SNMPv1/v2c are generated from monitored inventory and reloaded by its config watcher. Protected credentials, SNMPv3, generated-config validation/rollback, and vendor CPU/memory profiles are not implemented. |
 | Stateful alarm schema with fingerprints, transitions, auto-recovery | P0 | 🟡 Partial | `resolved`/`resolved_at` lifecycle and recovery paths exist. Only CPU/memory use a threshold clear margin. Deterministic fingerprints are not enforced; deduplication uses read-before-write. Fresh-schema alarm row IDs also need reconciliation. |

@@ -21,6 +21,19 @@ export type AuditEvent = {
 export type AuditResponse = { events: AuditEvent[]; page: number; page_size: number }
 export type MonitoringMode = 'test'|'production'
 export type MonitoringModeState = { mode:MonitoringMode; testDeviceCount:number; liveDeviceCount:number }
+export type AuthSession = {
+  csrfToken:string; username:string; role:string; permissions:string[]
+}
+export type AuthPermission = { code:string; description:string }
+export type AuthRole = {
+  id:number; slug:string; description:string; isSystem:boolean; permissions:string[]
+}
+export type AuthUser = {
+  id:number; username:string; roleId:number; role:string; isActive:boolean; createdAt:string
+}
+export type RolePayload = { slug:string; description:string; permissions:string[] }
+export type UserCreatePayload = { username:string; password:string; roleId:number }
+export type UserUpdatePayload = { roleId?:number; isActive?:boolean; password?:string }
 export type ConfigurationPlan = {
   id:number; device_id:number; hostname:string; profile:string; operation:string
   parameters:Record<string, unknown>; commands:string[]; status:'draft'; created_by:string; created_at:string
@@ -80,8 +93,8 @@ async function request<T>(path:string, init:RequestInit={}) {
   return response.json() as Promise<T>
 }
 export const dashboardApi = {
-  async login(token:string) { const session=await request<{csrfToken:string}>('/api/session',{method:'POST',body:JSON.stringify({token})}); csrfToken=session.csrfToken },
-  async session() { const session=await request<{csrfToken:string}>('/api/session'); csrfToken=session.csrfToken },
+  async login(username:string,password:string) { const session=await request<AuthSession>('/api/session',{method:'POST',body:JSON.stringify({username,password})}); csrfToken=session.csrfToken; return session },
+  async session() { const session=await request<AuthSession>('/api/session'); csrfToken=session.csrfToken; return session },
   async logout() { await request<void>('/api/session',{method:'DELETE'}); csrfToken='' },
   dashboard() { return request<DashboardData>('/api/v1/dashboard') },
   monitoringMode() { return request<MonitoringModeState>('/api/v1/monitoring-mode') },
@@ -97,6 +110,14 @@ export const dashboardApi = {
   deviceDetail(id: number) { return request<DeviceDetail>(`/api/v1/devices/${id}`) },
   resolveAlarm(id: number) { return request<void>(`/api/v1/alarms/${id}/resolve`, { method: 'POST' }) },
   audit(page = 1, pageSize = 50) { return request<AuditResponse>(`/api/v1/audit?page=${page}&page_size=${pageSize}`) },
+  permissions() { return request<{permissions:AuthPermission[]}>('/api/v1/permissions') },
+  roles() { return request<{roles:AuthRole[]}>('/api/v1/roles') },
+  createRole(payload:RolePayload) { return request<{role:AuthRole}>('/api/v1/roles',{method:'POST',body:JSON.stringify(payload)}) },
+  updateRole(id:number,payload:RolePayload) { return request<{role:AuthRole}>(`/api/v1/roles/${id}`,{method:'PUT',body:JSON.stringify(payload)}) },
+  deleteRole(id:number) { return request<void>(`/api/v1/roles/${id}`,{method:'DELETE'}) },
+  users() { return request<{users:AuthUser[]}>('/api/v1/users') },
+  createUser(payload:UserCreatePayload) { return request<{user:AuthUser}>('/api/v1/users',{method:'POST',body:JSON.stringify(payload)}) },
+  updateUser(id:number,payload:UserUpdatePayload) { return request<{user:AuthUser}>(`/api/v1/users/${id}`,{method:'PUT',body:JSON.stringify(payload)}) },
   configurationPlans() { return request<{plans:ConfigurationPlan[]}>('/api/v1/configuration/plans') },
   configurationDevices() { return request<{devices:ConfigurationDevice[]}>('/api/v1/configuration/devices') },
   createConfigurationPlan(payload:ConfigurationPlanRequest) { return request<{id:number;hostname:string;profile:string;operation:string;commands:string[];status:'draft'}>('/api/v1/configuration/plans',{method:'POST',body:JSON.stringify(payload)}) },

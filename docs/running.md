@@ -20,12 +20,12 @@ cp .env.example .env
 Generate three different random values:
 
 ```bash
-openssl rand -base64 48
+openssl rand -hex 32
 openssl rand -base64 48
 openssl rand -base64 48
 ```
 
-Put them in `.env` as `NMS_BOOTSTRAP_TOKEN`, `DB_PASSWORD`, and
+Put them in `.env` as `NMS_JWT_SECRET`, `DB_PASSWORD`, and
 `GRAFANA_ADMIN_PASSWORD`. Do not reuse values. The `.env` file is ignored by
 Git and must not be committed.
 
@@ -38,9 +38,21 @@ deployment. NMS stores operational data locally and disables its identified
 optional phone-home features, while still sending SNMP and ICMP to configured
 devices. Enforce device-only egress with customer firewall rules.
 
-## Start the complete stack
+## Create the first administrator
 
 From the repository root:
+
+```bash
+docker compose run --build --rm -it nms-middleware /usr/local/bin/nms-middleware bootstrap-admin -username admin
+```
+
+The command runs database schema setup and prompts twice for an administrator
+password without echoing it or exposing it in process arguments. It can only
+succeed while no user account exists. Replace `admin` with the desired
+lowercase username. The first admin is assigned the protected built-in `admin`
+role, which can create users and custom roles from the permission catalog.
+
+## Start the complete stack
 
 ```bash
 docker compose up --build -d
@@ -65,9 +77,10 @@ Open:
 - Command center: `http://127.0.0.1:3000`
 - Engineering Grafana: `http://127.0.0.1:3001`
 
-Sign in to the command center using the value of `NMS_BOOTSTRAP_TOKEN`. The
-credential is exchanged for an eight-hour HttpOnly session and is not retained
-by the React application.
+Sign in to the command center with the administrator username and password.
+Passwords are stored as Argon2id hashes. The UI receives an eight-hour JWT in
+an HttpOnly, SameSite=Strict cookie; the session is checked against PostgreSQL
+on each request so a second login or account/role change revokes prior access.
 
 Use the **Device mode** selector in the top bar to choose the global polling
 scope. New installations start in **TEST**, which includes monitored devices
@@ -80,26 +93,18 @@ allow the next ICMP/alarm cycles to complete before judging the dashboard.
 The selector changes polling scope only; it does not start or stop mock
 containers. Check Fleet inventory before switching to production.
 
-To display the login credential locally from the repository root:
-
-```bash
-sed -n 's/^NMS_BOOTSTRAP_TOKEN=//p' .env
-```
-
-The live value belongs only in the Git-ignored `.env` or an approved secrets
-manager. It must never be copied into tracked documentation, source code,
-screenshots, tickets, or chat messages.
-
-To rotate it, generate a replacement and update `NMS_BOOTSTRAP_TOKEN` in
-`.env`, then recreate the middleware container:
+`NMS_JWT_SECRET` is a signing key, not a login credential. Keep it only in the
+Git-ignored `.env` or an approved secrets manager. To rotate it, generate a
+replacement and update `NMS_JWT_SECRET` in `.env`, then recreate the middleware:
 
 ```bash
 openssl rand -hex 32
 docker compose up -d --force-recreate nms-middleware
 ```
 
-All existing command-center sessions are invalidated when the middleware is
-recreated.
+All existing sessions are invalidated by secret rotation. User passwords and
+roles can be managed from **Access control** by an administrator; do not
+re-run the bootstrap command after the first account exists.
 
 ## Verify ingestion
 

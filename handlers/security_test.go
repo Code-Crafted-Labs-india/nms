@@ -1,42 +1,72 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"nms-middleware/db"
 )
 
-const testBootstrapToken = "test-only-bootstrap-token-with-32-characters"
-
-func TestSessionAuthenticationAndCSRF(t *testing.T) {
-	store, err := NewSessionStore(testBootstrapToken)
-	if err != nil {
-		t.Fatal(err)
+func TestNewSessionStoreRequiresDatabaseAndStrongSecret(t *testing.T) {
+	if _, err := NewSessionStore(nil, "test-only-jwt-secret-with-32-characters"); err == nil {
+		t.Fatal("expected a database requirement")
 	}
+	if _, err := NewSessionStore(&db.DB{Pool: &pgxpool.Pool{}}, "short"); err == nil {
+		t.Fatal("expected a minimum JWT secret length requirement")
+	}
+}
 
-	login := httptest.NewRequest(http.MethodPost, "http://console.local/api/session", strings.NewReader(`{"token":"`+testBootstrapToken+`"}`))
-	login.Host = "console.local"
-	login.Header.Set("Content-Type", "application/json")
-	login.Header.Set("Origin", "http://console.local")
+func TestAuthenticationRequiresSession(t *testing.T) {
+	protected := (&SessionStore{}).Authenticate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	request := httptest.NewRequest(http.MethodGet, "http://console.local/api/v1/devices", nil)
 	recorder := httptest.NewRecorder()
-	store.HandleSession(recorder, login)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("login returned %d: %s", recorder.Code, recorder.Body.String())
+	protected.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated request returned %d, want %d", recorder.Code, http.StatusUnauthorized)
 	}
-	cookies := recorder.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
-		t.Fatalf("session cookie is missing required protections: %#v", cookies)
+}
+
+func TestPermissionMiddlewareAllowsOnlyGrantedPermission(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler := (&SessionStore{}).RequirePermission("inventory.read", next)
+
+	allowed := httptest.NewRequest(http.MethodGet, "http://console.local/api/v1/devices", nil)
+	allowed = allowed.WithContext(context.WithValue(allowed.Context(), sessionContextKey{}, session{
+		Permissions: []string{"inventory.read"},
+	}))
+	allowedRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(allowedRecorder, allowed)
+	if allowedRecorder.Code != http.StatusNoContent {
+		t.Fatalf("granted permission returned %d", allowedRecorder.Code)
 	}
 
-	protected := store.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	request := httptest.NewRequest(http.MethodDelete, "http://console.local/api/devices/1", nil)
+	denied := httptest.NewRequest(http.MethodGet, "http://console.local/api/v1/devices", nil)
+	denied = denied.WithContext(context.WithValue(denied.Context(), sessionContextKey{}, session{
+		Permissions: []string{"dashboard.read"},
+	}))
+	deniedRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(deniedRecorder, denied)
+	if deniedRecorder.Code != http.StatusForbidden {
+		t.Fatalf("ungranted permission returned %d", deniedRecorder.Code)
+	}
+}
+
+func TestRejectsCrossOriginLogin(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "http://console.local/api/session", nil)
 	request.Host = "console.local"
-	request.AddCookie(cookies[0])
-	denied := httptest.NewRecorder()
-	protected.ServeHTTP(denied, request)
-	if denied.Code != http.StatusForbidden {
-		t.Fatalf("mutation without CSRF token returned %d", denied.Code)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://attacker.invalid")
+	recorder := httptest.NewRecorder()
+	(&SessionStore{}).HandleSession(recorder, request)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin login returned %d", recorder.Code)
 	}
 }
 
@@ -49,18 +79,5 @@ func TestSecurityHeaders(t *testing.T) {
 		if recorder.Header().Get(header) == "" {
 			t.Errorf("missing security header %s", header)
 		}
-	}
-}
-
-func TestRejectsCrossOriginLogin(t *testing.T) {
-	store, _ := NewSessionStore(testBootstrapToken)
-	request := httptest.NewRequest(http.MethodPost, "http://console.local/api/session", strings.NewReader(`{"token":"`+testBootstrapToken+`"}`))
-	request.Host = "console.local"
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Origin", "https://attacker.invalid")
-	recorder := httptest.NewRecorder()
-	store.HandleSession(recorder, request)
-	if recorder.Code != http.StatusForbidden {
-		t.Fatalf("cross-origin login returned %d", recorder.Code)
 	}
 }

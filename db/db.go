@@ -226,6 +226,47 @@ func RunMigrations(ctx context.Context, database *DB, logger *slog.Logger) error
 			return fmt.Errorf("schema sync failed on table '%s': %w", table.name, err)
 		}
 	}
+	authSchema := []string{
+		`CREATE TABLE IF NOT EXISTS auth_roles (
+			id BIGSERIAL PRIMARY KEY,
+			slug TEXT NOT NULL UNIQUE,
+			description TEXT NOT NULL DEFAULT '',
+			is_system BOOLEAN NOT NULL DEFAULT FALSE,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			CHECK (slug ~ '^[a-z][a-z0-9_-]{1,31}$')
+		)`,
+		`CREATE TABLE IF NOT EXISTS auth_permissions (
+			code TEXT PRIMARY KEY,
+			description TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS auth_role_permissions (
+			role_id BIGINT NOT NULL REFERENCES auth_roles(id) ON DELETE CASCADE,
+			permission_code TEXT NOT NULL REFERENCES auth_permissions(code) ON DELETE CASCADE,
+			PRIMARY KEY (role_id, permission_code)
+		)`,
+		`CREATE TABLE IF NOT EXISTS auth_users (
+			id BIGSERIAL PRIMARY KEY,
+			username TEXT NOT NULL UNIQUE,
+			password_hash TEXT NOT NULL,
+			role_id BIGINT NOT NULL REFERENCES auth_roles(id),
+			is_active BOOLEAN NOT NULL DEFAULT TRUE,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			CHECK (username ~ '^[a-zA-Z0-9_.-]{3,64}$')
+		)`,
+		`CREATE TABLE IF NOT EXISTS auth_sessions (
+			user_id BIGINT PRIMARY KEY REFERENCES auth_users(id) ON DELETE CASCADE,
+			session_hash TEXT NOT NULL UNIQUE,
+			expires_at TIMESTAMPTZ NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions (expires_at)`,
+	}
+	for _, statement := range authSchema {
+		if _, err := database.Pool.Exec(ctx, statement); err != nil {
+			return fmt.Errorf("authentication schema synchronization failed: %w", err)
+		}
+	}
 	if _, err := database.Pool.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS snmp_device_health (
 			time TIMESTAMPTZ NOT NULL,

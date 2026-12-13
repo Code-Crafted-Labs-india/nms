@@ -6,9 +6,10 @@ This document converts the supplied NMS reference screens into product
 requirements for NMS. The references are used only to identify useful
 workflows and data; their visual design and implementation are not copied.
 
-The current implementation provides a shared-token operator UI, inventory
-CRUD/list/detail APIs, ICMP reachability, raw SNMP ingestion, a basic LLDP
-topology path, six alarm strategies, and audit metadata. Some rules depend on
+The current implementation provides named local user accounts, Argon2id
+password hashing, JWT-backed single-session authentication, catalog-based
+RBAC, inventory CRUD/list/detail APIs, ICMP reachability, raw SNMP ingestion,
+a basic LLDP topology path, six alarm strategies, and audit metadata. Some rules depend on
 normalized interface data that the checked-in Telegraf configuration does not
 write; the high-CPU strategy reads a column for which the current configured
 writers do not provide input. The implemented alarm rules can auto-resolve
@@ -325,8 +326,13 @@ not depend on a notification provider being available.
 
 ## 9. Platform and security requirements
 
-- Organizational SSO, phishing-resistant MFA, RBAC, and scoped API tokens
+- Organizational SSO, phishing-resistant MFA, and scoped API tokens
 - Separate roles for viewer, operator, engineer, auditor, and administrator
+- Current local accounts use Argon2id password hashes, signed HS256 JWTs with
+  issuer/audience/expiry validation, server-side revocation, one active session
+  per user, CSRF checks, and protected cookies. Future hardening includes
+  key-management integration, phishing-resistant MFA, and external identity
+  provider support.
 - Tenant/site boundaries enforced by the API and database, not only the UI
 - Parameterized database access and allow-listed dashboard queries
 - Pagination and bounded time ranges for every high-volume endpoint
@@ -338,11 +344,87 @@ not depend on a notification provider being available.
 - Dependency, container, SBOM, signature, backup, restore, and disaster-recovery
   controls defined in the security baseline
 
+## 10. Switch configuration and policy automation
+
+This is a high-risk capability and must be qualified per exact switch model
+and firmware. “All configurable parameters” is not a testable promise until
+the customer and delivery team agree on a versioned parameter inventory and
+acceptance matrix. The existing NMS only saves VLAN and port-VLAN command
+drafts; it does not connect to or configure a switch.
+
+- Maintain a capability matrix by vendor, model, firmware, protocol, and
+  configuration domain. Mark every parameter as supported, unsupported, or
+  unverified; link support claims to a command/API reference and device test.
+- Inventory required configuration domains, including VLANs, interfaces,
+  switching, routing, QoS, ACL/security, management services, and any
+  customer-specific features.
+- Compare observed and proposed configuration; validate syntax, dependencies,
+  ranges, impact, and device/software compatibility before approval.
+- Provide role-checked approvals, maintenance windows, dry runs, staged
+  single-device and group deployment, per-device results, audit history,
+  read-back verification, and rollback.
+- Store protected configuration snapshots with timestamp, size, checksum,
+  device identity, and firmware version. Support access-controlled diff,
+  restore, and retention.
+- Select SSH CLI, NETCONF/YANG, RESTCONF, or a vendor API only after proving
+  support and behavior on the target model/firmware. Do not equate generated
+  CLI text with an implemented configuration adapter.
+- Support system-wide VLAN rollout and state monitoring with prechecks,
+  concurrency limits, partial-failure reporting, and compensating rollback.
+- Provide authorized policy workflows for bandwidth rate limits, new
+  connection throttling where supported, Layer 2/Layer 3 QoS, packet marking,
+  port/VLAN quarantine, and pre-approved actions. Include policy simulation,
+  approval, verification, rollback, and a clear per-device support status.
+
+## 11. Multi-campus and deployment qualification
+
+- Qualify installation, upgrade, backup, and restore on the customer's
+  specified RHEL release and approved runtime; document the tested versions.
+- Define campus/site hierarchy and views, and prove management-plane
+  reachability to each enrolled campus over the approved MLLN paths.
+- Test latency, loss, route failover, firewall rules, polling behavior, and
+  recovery during MLLN interruption. Do not claim campus-wide management
+  until the measured device/interface volume meets agreed service targets.
+- Publish a deployment bill of materials based on a representative pilot,
+  including CPU, memory, storage growth, retention, and recovery objectives.
+
+## 12. Asset, configuration, firmware, and inventory history
+
+- Track asset tags, serial number, hardware/CPU type, memory, firmware, source,
+  and observation time for each supported device; display unknown or
+  unsupported attributes explicitly.
+- Preserve time-stamped device-attribute snapshots and report changes with
+  before/after values, source, detection time, and actor where applicable.
+- Keep configuration-change and firmware history with approvals, device
+  results, before/after versions, and verification/rollback outcomes.
+- Provide inventory-planning reports for hardware lifecycle, firmware
+  currency, capacity, interface condition, site, and group, with filters,
+  exports, access control, and scheduled delivery.
+- If firmware acquisition or deployment is in scope, use an approved image
+  catalog with signature/checksum and compatibility checks, staged rollout,
+  progress/failure results, maintenance controls, and recovery procedures.
+
+## 13. Network traffic analysis (NTA)
+
+- Confirm supported flow sources and protocols for each switch family
+  (NetFlow, IPFIX, sFlow, or vendor equivalent), and define sampling,
+  templates, expected flow rate, retention, and privacy boundaries.
+- Ingest and normalize flow records; report traffic volume and distribution
+  by device, interface, protocol, source/destination, and agreed application
+  categories.
+- Provide top-talkers, trends, filters, and exports with bounded queries and
+  measured collector/storage capacity.
+- Treat interface SNMP counters as utilization telemetry, not as a substitute
+  for flow-based traffic analysis.
+
 ## Proposed delivery sequence
 
 ### Release A — Inventory and monitoring foundation
 
 - Add-device form and credential-profile APIs
+- Delivered: local user accounts, role enforcement, hashed passwords, signed
+  JWT sessions, and one-active-session-per-user enforcement. Integrate SSO/MFA
+  as separately scoped identity-provider work.
 - Fleet inventory with pagination and filters
 - Device overview and interface tabs
 - Audit trail for device administration
@@ -366,10 +448,16 @@ not depend on a notification provider being available.
 ### Release C — Scale and automation
 
 - Large-estate topology and impact analysis
+- RHEL and multi-campus/MLLN qualification against an agreed scale envelope
 - STP topology change, loop, broadcast storm, port security, DHCP snooping, ARP
   inspection, unauthorized-login, and optional NTP rule packs
 - Discovery rules, dynamic groups, and maintenance windows
 - Reports, SLA views, correlation, dependency suppression, and SIEM forwarding
+- Version-qualified switch configuration adapters, policy deployment,
+  configuration backup/diff/rollback, and firmware lifecycle, gated by
+  model-specific lab acceptance
+- Flow-based NTA after device export support, throughput, and retention are
+  agreed and measured
 - Performance tests at agreed device/interface/event volumes
 
 ## Definition of done

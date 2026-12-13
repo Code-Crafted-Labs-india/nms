@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +32,14 @@ type application struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "bootstrap-admin" {
+		if err := runBootstrapAdmin(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	var cfg config
 
 	dsnDefault := os.Getenv("NMS_DB_DSN")
@@ -40,12 +49,6 @@ func main() {
 	flag.StringVar(&cfg.dbDsn, "db-dsn", dsnDefault, "PostgreSQL connection DSN")
 	flag.StringVar(&cfg.env, "env", "development", "Environment (development|production)")
 	flag.Parse()
-
-	sessions, err := handlers.NewSessionStore(os.Getenv("NMS_BOOTSTRAP_TOKEN"))
-	if err != nil {
-		slog.Error("secure session configuration rejected", "error", err)
-		os.Exit(1)
-	}
 
 	var logger *slog.Logger
 	if cfg.env == "production" {
@@ -66,16 +69,6 @@ func main() {
 		logger: logger,
 		db:     database,
 	}
-	sessions.SetAuditRecorder(func(ctx context.Context, actor, action, outcome, method, path string, status int) error {
-		writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		if err := database.RecordAuditEvent(writeCtx, actor, action, outcome, method, path, status); err != nil {
-			logger.Error("failed to persist authentication audit event", "action", action, "outcome", outcome, "error", err)
-			return err
-		}
-		return nil
-	})
-
 	// 1. Initialize the managed root context to automatically catch OS termination events
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -85,6 +78,25 @@ func main() {
 		logger.Error("Failed to migrate database", "error", err)
 		os.Exit(1)
 	}
+	if err := handlers.SeedRBAC(ctx, database); err != nil {
+		logger.Error("Failed to seed RBAC catalog", "error", err)
+		os.Exit(1)
+	}
+
+	sessions, err := handlers.NewSessionStore(database, os.Getenv("NMS_JWT_SECRET"))
+	if err != nil {
+		logger.Error("authentication configuration rejected", "error", err)
+		os.Exit(1)
+	}
+	sessions.SetAuditRecorder(func(ctx context.Context, actor, action, outcome, method, path string, status int) error {
+		writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if err := database.RecordAuditEvent(writeCtx, actor, action, outcome, method, path, status); err != nil {
+			logger.Error("failed to persist authentication audit event", "action", action, "outcome", outcome, "error", err)
+			return err
+		}
+		return nil
+	})
 
 	// Render the initial Telegraf input config before the collector is marked
 	// healthy; later inventory changes are reconciled by the background loop.
@@ -124,32 +136,41 @@ func main() {
 
 	// Initialize REST API multiplexer with request logger middleware
 	mux := http.NewServeMux()
-	audited := func(action string, handler http.Handler) http.Handler {
-		return sessions.Authenticate(handlers.AuditActivity(database, app.logger, action, handlers.RequestLogger(handler)))
+	audited := func(action, permission string, handler http.Handler) http.Handler {
+		authorized := sessions.RequirePermission(permission, handlers.RequestLogger(handler))
+		return sessions.Authenticate(handlers.AuditActivity(database, app.logger, action, authorized))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.Handle("/api/session", handlers.RequestLogger(http.HandlerFunc(sessions.HandleSession)))
-	mux.Handle("GET /api/v1/dashboard", audited("dashboard.read", handlers.DashboardHandler(database)))
-	mux.Handle("GET /api/v1/monitoring-mode", audited("monitoring_mode.read", handlers.MonitoringModeHandler(database)))
-	mux.Handle("PUT /api/v1/monitoring-mode", audited("monitoring_mode.update", handlers.MonitoringModeHandler(database)))
-	mux.Handle("GET /api/v1/device-models", audited("device_models.read", handlers.DeviceModelsHandler(database)))
-	mux.Handle("POST /api/devices", audited("devices.create", handlers.AddDeviceHandler(database)))
-	mux.Handle("PUT /api/devices/{id}", audited("devices.update", handlers.EditDeviceHandler(database)))
-	mux.Handle("DELETE /api/devices/{id}", audited("devices.delete", handlers.DeleteDeviceHandler(database)))
+	mux.Handle("GET /api/v1/dashboard", audited("dashboard.read", "dashboard.read", handlers.DashboardHandler(database)))
+	mux.Handle("GET /api/v1/monitoring-mode", audited("monitoring_mode.read", "monitoring_mode.read", handlers.MonitoringModeHandler(database)))
+	mux.Handle("PUT /api/v1/monitoring-mode", audited("monitoring_mode.update", "monitoring_mode.manage", handlers.MonitoringModeHandler(database)))
+	mux.Handle("GET /api/v1/device-models", audited("device_models.read", "device_models.read", handlers.DeviceModelsHandler(database)))
+	mux.Handle("POST /api/devices", audited("devices.create", "devices.create", handlers.AddDeviceHandler(database)))
+	mux.Handle("PUT /api/devices/{id}", audited("devices.update", "devices.update", handlers.EditDeviceHandler(database)))
+	mux.Handle("DELETE /api/devices/{id}", audited("devices.delete", "devices.delete", handlers.DeleteDeviceHandler(database)))
 	// Explicit OPTIONS routes for preflight on parameterized paths
 	mux.Handle("OPTIONS /api/devices", handlers.RequestLogger(handlers.PreflightHandler()))
 	mux.Handle("OPTIONS /api/devices/{id}", handlers.RequestLogger(handlers.PreflightHandler()))
 	// P0 Inventory endpoints: paginated fleet list and per-device detail
-	mux.Handle("GET /api/v1/devices", audited("devices.list", handlers.InventoryHandler(database)))
-	mux.Handle("GET /api/v1/devices/{id}", audited("devices.read", handlers.DeviceDetailHandler(database)))
+	mux.Handle("GET /api/v1/devices", audited("devices.list", "inventory.read", handlers.InventoryHandler(database)))
+	mux.Handle("GET /api/v1/devices/{id}", audited("devices.read", "inventory.read", handlers.DeviceDetailHandler(database)))
 	// Alarm management: manual resolve
-	mux.Handle("POST /api/v1/alarms/{id}/resolve", audited("alarms.resolve", handlers.ResolveAlarmHandler(database)))
-	mux.Handle("GET /api/v1/audit", audited("audit.read", handlers.AuditEventsHandler(database)))
-	mux.Handle("GET /api/v1/configuration/devices", audited("configuration.devices.read", handlers.ConfigurationDevicesHandler(database)))
+	mux.Handle("POST /api/v1/alarms/{id}/resolve", audited("alarms.resolve", "alarms.resolve", handlers.ResolveAlarmHandler(database)))
+	mux.Handle("GET /api/v1/audit", audited("audit.read", "audit.read", handlers.AuditEventsHandler(database)))
+	mux.Handle("GET /api/v1/configuration/devices", audited("configuration.devices.read", "configuration.read", handlers.ConfigurationDevicesHandler(database)))
 	mux.Handle("OPTIONS /api/v1/configuration/devices", handlers.RequestLogger(handlers.PreflightHandler()))
-	mux.Handle("GET /api/v1/configuration/plans", audited("configuration.plans.read", handlers.ConfigurationPlansHandler(database)))
-	mux.Handle("POST /api/v1/configuration/plans", audited("configuration.plans.create", handlers.ConfigurationPlansHandler(database)))
+	mux.Handle("GET /api/v1/configuration/plans", audited("configuration.plans.read", "configuration.read", handlers.ConfigurationPlansHandler(database)))
+	mux.Handle("POST /api/v1/configuration/plans", audited("configuration.plans.create", "configuration.draft.create", handlers.ConfigurationPlansHandler(database)))
 	mux.Handle("OPTIONS /api/v1/configuration/plans", handlers.RequestLogger(handlers.PreflightHandler()))
+	mux.Handle("GET /api/v1/permissions", audited("permissions.read", "roles.manage", handlers.PermissionsHandler()))
+	mux.Handle("GET /api/v1/roles", audited("roles.read", "roles.manage", handlers.RolesHandler(database)))
+	mux.Handle("POST /api/v1/roles", audited("roles.create", "roles.manage", handlers.RolesHandler(database)))
+	mux.Handle("PUT /api/v1/roles/{id}", audited("roles.update", "roles.manage", handlers.RoleHandler(database)))
+	mux.Handle("DELETE /api/v1/roles/{id}", audited("roles.delete", "roles.manage", handlers.RoleHandler(database)))
+	mux.Handle("GET /api/v1/users", audited("users.read", "users.manage", handlers.UsersHandler(database)))
+	mux.Handle("POST /api/v1/users", audited("users.create", "users.manage", handlers.UsersHandler(database)))
+	mux.Handle("PUT /api/v1/users/{id}", audited("users.update", "users.manage", handlers.UserHandler(database)))
 
 	// Listen on the container interface so the UI proxy and other attached
 	// services can reach the API. Compose does not publish this port to the host.

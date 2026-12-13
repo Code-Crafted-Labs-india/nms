@@ -114,17 +114,18 @@ Before operators use the system over a network:
 
 - Terminate TLS 1.3 at an approved gateway, enable HSTS there, and use the
   secure cookie behavior described in the UI security baseline.
-- Replace the bootstrap-token login with the organization's OIDC/SAML,
-  phishing-resistant MFA, account lifecycle, and centrally managed roles.
-  The current bootstrap token is not organizational SSO or per-user RBAC.
+- The application now supports named local accounts, custom permission-based
+  roles, Argon2id password hashes, JWT sessions, and a one-time CLI bootstrap.
+  Integrate the organization's OIDC/SAML, phishing-resistant MFA, and central
+  account lifecycle before treating local accounts as enterprise identity.
 - Enforce access so only authorized operator workstations can reach the UI.
 - Forward authentication and administrative audit events to the SIEM. The
   current application records metadata-only login/authentication and API
   activity events in PostgreSQL and exposes them through an authenticated,
-  paginated endpoint. It still uses one shared bootstrap identity, and it does
-  not yet provide person-level attribution, before/after field diffs, SIEM
-  forwarding, retention controls, or tamper protection. These are required
-  before treating the log as a production audit system.
+  paginated endpoint with named-user attribution. It does not yet provide
+  before/after field diffs, SIEM forwarding, retention controls, or tamper
+  protection. These are required before treating the log as a production
+  audit system.
 - Use a read-only Grafana database account and keep Grafana private to the
   operations team if it is used.
 - Pin and scan images/dependencies, produce an SBOM, and document update and

@@ -9,27 +9,32 @@ import {
 } from 'lucide-react'
 import {
   ApiError, dashboardApi,
+  type AuthPermission, type AuthRole, type AuthSession, type AuthUser,
   type DashboardData, type MetricPoint,
   type InventoryDevice, type DeviceDetail, type DeviceAlarm, type DeviceInterface,
   type DeviceModel, type DevicePayload, type AuditEvent, type MonitoringMode, type MonitoringModeState,
-  type ConfigurationPlan, type ConfigurationPlanRequest, type ConfigurationDevice,
+  type ConfigurationPlan, type ConfigurationPlanRequest, type ConfigurationDevice, type RolePayload,
 } from './api'
 
-type View = 'overview' | 'topology' | 'alerts' | 'inventory' | 'configuration' | 'audit'
+type View = 'overview' | 'topology' | 'alerts' | 'inventory' | 'configuration' | 'audit' | 'access'
 const emptyDashboard: DashboardData = {
   generatedAt: '', overview: { monitored: 0, online: 0, offline: 0, openAlerts: 0 },
   devices: [], events: [], latency: [], cpu: [], memory: [], topology: [],
 }
 
 // ────────────────────────── LOGIN ──────────────────────────
-function Login({ onAuthenticated }: { onAuthenticated: () => void }) {
-  const [token, setToken] = useState('')
+function Login({ onAuthenticated }: { onAuthenticated: (session:AuthSession) => void }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('')
-    try { await dashboardApi.login(token); setToken(''); onAuthenticated() }
-    catch { setError('Access denied. Verify the operator credential and try again.') }
+    try { const session=await dashboardApi.login(username,password); setPassword(''); onAuthenticated(session) }
+    catch (err) {
+      if (err instanceof ApiError && err.status===401) setError('Invalid username or password.')
+      else setError(err instanceof Error ? err.message : 'Unable to sign in right now.')
+    }
     finally { setBusy(false) }
   }
   return <main className="grid min-h-screen place-items-center bg-[#07100f] px-6 text-slate-100">
@@ -37,8 +42,13 @@ function Login({ onAuthenticated }: { onAuthenticated: () => void }) {
     <section className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#0c1716]/95 p-8 shadow-2xl shadow-black/40">
       <div className="mb-8 flex items-center gap-3"><img src="/ccl-logo-dark.png" alt="Code Crafted Labs" className="size-12 rounded-full object-cover"/><div><p className="text-xs font-semibold uppercase tracking-[.18em] text-[#d6ff8a]">Code Crafted Labs</p><h1 className="text-xl font-semibold">NMS operations</h1></div></div>
       <div className="mb-6 rounded-lg border border-white/8 bg-white/[.025] p-4 text-sm leading-6 text-slate-400"><div className="mb-1 flex items-center gap-2 font-medium text-slate-200"><LockKeyhole size={15} /> Restricted system</div>Authorized personnel only. Activity is subject to monitoring and audit.</div>
-      <form onSubmit={submit}><label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-400" htmlFor="access-token">Operator credential</label><input id="access-token" type="password" autoComplete="current-password" required minLength={32} value={token} onChange={e => setToken(e.target.value)} className="w-full rounded-lg border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/10" />{error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}<button disabled={busy} className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-3 text-sm font-bold text-[#06100e] transition hover:bg-emerald-300 disabled:opacity-50">{busy ? <RefreshCw className="animate-spin" size={16} /> : <LockKeyhole size={16} />} Authenticate</button></form>
-      <p className="mt-6 text-center text-xs text-slate-600">Credentials are exchanged for an HttpOnly session and are never stored by this client.</p>
+      <form onSubmit={submit} className="space-y-4">
+        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400" htmlFor="username">Username<input id="username" autoComplete="username" required maxLength={64} value={username} onChange={e=>setUsername(e.target.value)} className="mt-2 w-full rounded-lg border border-white/10 bg-black/20 px-4 py-3 text-sm normal-case outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/10"/></label>
+        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400" htmlFor="password">Password<input id="password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} className="mt-2 w-full rounded-lg border border-white/10 bg-black/20 px-4 py-3 text-sm normal-case outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/10"/></label>
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-3 text-sm font-bold text-[#06100e] transition hover:bg-emerald-300 disabled:opacity-50">{busy ? <RefreshCw className="animate-spin" size={16} /> : <LockKeyhole size={16} />} Sign in</button>
+      </form>
+      <p className="mt-6 text-center text-xs text-slate-600">Passwords are verified by the NMS server and are not stored by this client.</p>
     </section>
   </main>
 }
@@ -178,7 +188,7 @@ function AuditView() {
   return <section className="panel overflow-hidden">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/7 px-5 py-5">
       <div><p className="label">Administrative activity</p><h2 className="mt-1 text-lg font-semibold text-white">Audit events</h2>
-        <p className="mt-1 text-xs text-slate-500">Shared bootstrap login is recorded as bootstrap-admin.</p></div>
+        <p className="mt-1 text-xs text-slate-500">Activity is attributed to the authenticated user account.</p></div>
       <div className="flex items-center gap-2">
         <button disabled={page<=1||loading} onClick={()=>setPage(p=>Math.max(1,p-1))} className="rounded-lg border border-white/10 px-3 py-2 text-xs disabled:opacity-40">Previous</button>
         <span className="text-xs text-slate-500">Page {page}</span>
@@ -201,7 +211,136 @@ function AuditView() {
   </section>
 }
 
-function ConfigurationView() {
+function AccessControlView({ permissions, username }: { permissions:string[]; username:string }) {
+  const canManageRoles = permissions.includes('roles.manage')
+  const canManageUsers = permissions.includes('users.manage')
+  const [roles, setRoles] = useState<AuthRole[]>([])
+  const [users, setUsers] = useState<AuthUser[]>([])
+  const [catalog, setCatalog] = useState<AuthPermission[]>([])
+  const [roleID, setRoleID] = useState<number|null>(null)
+  const [roleSlug, setRoleSlug] = useState('')
+  const [roleDescription, setRoleDescription] = useState('')
+  const [rolePermissions, setRolePermissions] = useState<string[]>([])
+  const [newUsername, setNewUsername] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newUserRole, setNewUserRole] = useState('')
+  const [resetPasswords, setResetPasswords] = useState<Record<number,string>>({})
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const refresh = useCallback(async () => {
+    setLoading(true); setError('')
+    try {
+      const results = await Promise.all([
+        canManageRoles ? Promise.all([dashboardApi.roles(), dashboardApi.permissions()]) : Promise.resolve(null),
+        canManageUsers ? dashboardApi.users() : Promise.resolve(null),
+      ])
+      if (results[0]) {
+        setRoles(results[0][0].roles)
+        setCatalog(results[0][1].permissions)
+      }
+      if (results[1]) setUsers(results[1].users)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load access-control data.')
+    } finally { setLoading(false) }
+  }, [canManageRoles, canManageUsers])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void refresh() }, 0)
+    return () => window.clearTimeout(timer)
+  }, [refresh])
+
+  function clearRoleForm() {
+    setRoleID(null); setRoleSlug(''); setRoleDescription(''); setRolePermissions([])
+  }
+  function editRole(role:AuthRole) {
+    setRoleID(role.id); setRoleSlug(role.slug); setRoleDescription(role.description); setRolePermissions(role.permissions)
+  }
+  async function saveRole(event:FormEvent) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    const payload:RolePayload = { slug:roleSlug.trim(), description:roleDescription.trim(), permissions:rolePermissions }
+    try {
+      if (roleID===null) await dashboardApi.createRole(payload)
+      else await dashboardApi.updateRole(roleID,payload)
+      clearRoleForm(); await refresh(); setNotice('Role saved.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to save this role.') }
+    finally { setBusy(false) }
+  }
+  async function deleteRole(role:AuthRole) {
+    if (!window.confirm(`Delete the ${role.slug} role? Users assigned to it must be moved first.`)) return
+    setBusy(true); setError(''); setNotice('')
+    try { await dashboardApi.deleteRole(role.id); await refresh(); setNotice('Role deleted.') }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to delete this role.') }
+    finally { setBusy(false) }
+  }
+  async function createUser(event:FormEvent) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      await dashboardApi.createUser({ username:newUsername.trim(), password:newPassword, roleId:Number(newUserRole) })
+      setNewUsername(''); setNewPassword(''); setNewUserRole(''); await refresh(); setNotice('User created.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to create this user.') }
+    finally { setBusy(false) }
+  }
+  async function updateUser(user:AuthUser, change:{roleId?:number;isActive?:boolean;password?:string}) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await dashboardApi.updateUser(user.id,change)
+      if (change.password) setResetPasswords(current=>({...current,[user.id]:''}))
+      await refresh(); setNotice(`Updated ${user.username}.`)
+    } catch (err) { setError(err instanceof Error ? err.message : `Unable to update ${user.username}.`) }
+    finally { setBusy(false) }
+  }
+
+  const field = 'rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm text-slate-200 outline-none focus:border-[#d6ff8a]/50'
+  return <div className="space-y-4">
+    {(error||notice)&&<div role={error?'alert':'status'} className={`rounded-lg border px-4 py-3 text-sm ${error?'border-rose-400/20 bg-rose-400/5 text-rose-300':'border-emerald-400/20 bg-emerald-400/5 text-emerald-300'}`}>{error||notice}</div>}
+    {loading?<div className="panel flex items-center gap-3 p-8 text-sm text-slate-500"><RefreshCw size={15} className="animate-spin"/>Loading access controls…</div>:<>
+      {canManageRoles&&<section className="panel p-5">
+        <header className="mb-5"><p className="label">Authorization policy</p><h2 className="mt-1 text-lg font-semibold text-white">Roles and permissions</h2><p className="mt-1 text-xs text-slate-500">Assign only permissions from the application catalog. The built-in admin role cannot be changed or deleted.</p></header>
+        <form onSubmit={saveRole} className="space-y-4 rounded-xl border border-white/8 bg-white/[.02] p-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-xs text-slate-400">Role key<input className={`${field} mt-1 block w-full`} required minLength={2} maxLength={32} pattern="[a-z][a-z0-9_-]+" value={roleSlug} onChange={event=>setRoleSlug(event.target.value)} placeholder="network_operator" disabled={roles.find(role=>role.id===roleID)?.isSystem}/></label>
+            <label className="space-y-1 text-xs text-slate-400">Description<input className={`${field} mt-1 block w-full`} maxLength={255} value={roleDescription} onChange={event=>setRoleDescription(event.target.value)} placeholder="Can monitor and manage inventory"/></label>
+          </div>
+          <fieldset><legend className="mb-2 text-xs font-semibold text-slate-400">Permissions</legend><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {catalog.map(permission=><label key={permission.code} className="flex items-start gap-2 rounded-lg border border-white/[.06] p-2 text-xs text-slate-400"><input type="checkbox" className="mt-0.5 accent-[#d6ff8a]" checked={rolePermissions.includes(permission.code)} onChange={event=>setRolePermissions(current=>event.target.checked?[...current,permission.code]:current.filter(code=>code!==permission.code))}/><span><strong className="block text-slate-300">{permission.code}</strong>{permission.description}</span></label>)}
+          </div></fieldset>
+          <div className="flex gap-2"><button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-[#d6ff8a] px-3 py-2 text-xs font-bold text-[#10150b] disabled:opacity-50"><Save size={14}/>{roleID===null?'Create role':'Save role'}</button>{roleID!==null&&<button type="button" onClick={clearRoleForm} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400">Cancel</button>}</div>
+        </form>
+        <div className="mt-4 divide-y divide-white/[.06]">
+          {roles.map(role=><article key={role.id} className="flex flex-wrap items-center gap-3 py-3">
+            <div className="min-w-0 flex-1"><strong className="text-sm text-slate-200">{role.slug}</strong>{role.isSystem&&<span className="ml-2 rounded bg-[#d6ff8a]/10 px-2 py-0.5 text-[10px] text-[#d6ff8a]">system</span>}<p className="mt-1 text-xs text-slate-500">{role.description||'No description'} · {role.permissions.length} permissions</p></div>
+            {!role.isSystem&&<><button type="button" onClick={()=>editRole(role)} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400 hover:text-white">Edit</button><button type="button" disabled={busy} onClick={()=>deleteRole(role)} className="rounded-lg border border-rose-400/20 px-3 py-2 text-xs text-rose-300 disabled:opacity-50">Delete</button></>}
+          </article>)}
+          {!roles.length&&<p className="py-4 text-sm text-slate-500">No roles returned.</p>}
+        </div>
+      </section>}
+      {canManageUsers&&<section className="panel p-5">
+        <header className="mb-5"><p className="label">Account lifecycle</p><h2 className="mt-1 text-lg font-semibold text-white">Users</h2><p className="mt-1 text-xs text-slate-500">Deactivating or changing a user’s role invalidates their current session.</p></header>
+        {canManageRoles&&<form onSubmit={createUser} className="mb-5 grid gap-3 rounded-xl border border-white/8 bg-white/[.02] p-4 sm:grid-cols-2 xl:grid-cols-4">
+          <input className={field} required minLength={3} maxLength={64} pattern="[a-z0-9][a-z0-9_.-]+" value={newUsername} onChange={event=>setNewUsername(event.target.value)} placeholder="Username"/>
+          <input className={field} required type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={event=>setNewPassword(event.target.value)} placeholder="Initial password"/>
+          <select className={field} required value={newUserRole} onChange={event=>setNewUserRole(event.target.value)}><option value="" disabled>Select role</option>{roles.map(role=><option key={role.id} value={role.id}>{role.slug}</option>)}</select>
+          <button disabled={busy||!roles.length} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#d6ff8a] px-3 py-2 text-xs font-bold text-[#10150b] disabled:opacity-50"><Plus size={14}/>Create user</button>
+        </form>}
+        {canManageUsers&&!canManageRoles&&<p className="mb-4 text-xs text-amber-300">Role selection requires the roles.manage permission.</p>}
+        <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="text-[10px] uppercase tracking-wider text-slate-500"><tr><th className="px-3 py-2">Username</th><th className="px-3 py-2">Role</th><th className="px-3 py-2">State</th><th className="px-3 py-2">Reset password</th></tr></thead><tbody>
+          {users.map(user=>{const isSelf=user.username===username;return <tr key={user.id} className="border-t border-white/[.06]">
+            <td className="px-3 py-3 text-slate-200">{user.username}{isSelf&&<span className="ml-2 text-[10px] text-slate-500">you</span>}</td>
+            <td className="px-3 py-3"><select className={field} value={user.roleId} disabled={busy||isSelf||!canManageRoles} onChange={event=>updateUser(user,{roleId:Number(event.target.value)})}>{roles.map(role=><option key={role.id} value={role.id}>{role.slug}</option>)}</select></td>
+            <td className="px-3 py-3"><label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={user.isActive} disabled={busy||isSelf} onChange={event=>updateUser(user,{isActive:event.target.checked})} className="accent-[#d6ff8a]"/>Active</label></td>
+            <td className="px-3 py-3"><div className="flex gap-2"><input className={`${field} min-w-0 flex-1`} type="password" autoComplete="new-password" minLength={12} maxLength={128} disabled={busy} value={resetPasswords[user.id]??''} onChange={event=>setResetPasswords(current=>({...current,[user.id]:event.target.value}))} placeholder="New password"/><button type="button" disabled={busy||(resetPasswords[user.id]??'').length<12} onClick={()=>updateUser(user,{password:resetPasswords[user.id]})} className="rounded-lg border border-white/10 px-3 text-xs text-slate-300 disabled:opacity-40">Reset</button></div></td>
+          </tr>})}
+          {!users.length&&<tr><td colSpan={4} className="px-3 py-6 text-center text-sm text-slate-500">No user accounts found.</td></tr>}
+        </tbody></table></div>
+      </section>}
+    </>}
+  </div>
+}
+
+function ConfigurationView({ canCreateDraft }: { canCreateDraft:boolean }) {
   const [devices,setDevices] = useState<ConfigurationDevice[]>([])
   const [plans,setPlans] = useState<ConfigurationPlan[]>([])
   const [deviceID,setDeviceID] = useState('')
@@ -243,6 +382,11 @@ function ConfigurationView() {
   }
   async function createPlan(event:FormEvent) {
     event.preventDefault();setBusy(true);setError('');setNotice('');setPreview([])
+    if(!canCreateDraft) {
+      setError('You do not have permission to create configuration drafts.')
+      setBusy(false)
+      return
+    }
     if(!selectedDevice||selectedDevice.osDetection.status!=='supported'||!profile) {
       setError(selectedDevice?.osDetection.reason||'Select a device with a detected, supported OS version before preparing commands.')
       setBusy(false)
@@ -266,7 +410,7 @@ function ConfigurationView() {
     <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]">
       <form onSubmit={createPlan} className="panel space-y-5 p-5">
         <header><p className="label">Change builder</p><h2 className="mt-1 text-lg font-semibold text-white">Create a configuration draft</h2></header>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <fieldset disabled={!canCreateDraft} className="grid gap-4 sm:grid-cols-2 disabled:opacity-60">
           <label className={label}>Target switch<select className={input} value={deviceID} onChange={e=>{setDeviceID(e.target.value);setPreview([]);setNotice('');setError('')}} required><option value="">Select a device</option>{devices.map(d=><option key={d.id} value={d.id}>{d.hostname} · {d.ipAddress}</option>)}</select></label>
           <div className="rounded-lg border border-white/8 bg-black/15 p-3"><p className={label}>Detected OS and command profile</p>{selectedDevice?.osDetection.status==='supported'?<><p className="mt-2 text-sm font-medium text-slate-200">{selectedDevice.osDetection.family} {selectedDevice.osDetection.version} · {profileName(profile)}</p><p className="mt-1 text-[11px] leading-4 text-emerald-300">{selectedDevice.osDetection.confidence} confidence · {selectedDevice.osDetection.reason}</p><p className="mt-1 text-[10px] text-slate-500">Last identified {formatTime(selectedDevice.osDetection.observedAt)}</p></>:<><p className="mt-2 text-sm text-amber-200">{selectedDevice?.osDetection.family||'Not identified'}{selectedDevice?.osDetection.version?` ${selectedDevice.osDetection.version}`:''}</p><p className="mt-1 text-[11px] leading-4 text-slate-400">{selectedDevice?.osDetection.reason||'Select a switch to inspect its OS identification status.'}</p>{selectedDevice?.osDetection.observedAt&&<p className="mt-1 text-[10px] text-slate-500">Last identified {formatTime(selectedDevice.osDetection.observedAt)}</p>}</>}</div>
           <label className={label}>Configuration task<select className={input} value={operation} onChange={e=>setOperation(e.target.value as typeof operation)}><option value="create_vlan">Create VLAN</option><option value="configure_port">Configure port VLAN membership</option></select></label>
@@ -277,8 +421,8 @@ function ConfigurationView() {
             <label className={label}>Port mode<select className={input} value={portMode} onChange={e=>setPortMode(e.target.value as typeof portMode)}><option value="access">Access</option><option value="trunk">Trunk</option></select></label>
             {portMode==='trunk'&&<label className={label}>Allowed VLAN IDs<input className={input} value={allowed} onChange={e=>setAllowed(e.target.value)} placeholder="10,20,30"/><span className="mt-1 block text-[10px] font-normal text-slate-600">Comma-separated values, 1–4094.</span></label>}
           </>}
-        </div>
-        <button disabled={busy||loading||!devices.length||selectedDevice?.osDetection.status!=='supported'} className="inline-flex items-center gap-2 rounded-lg bg-[#d6ff8a] px-4 py-2.5 text-sm font-bold text-[#10150b] disabled:opacity-50">{busy?<RefreshCw size={15} className="animate-spin"/>:<Save size={15}/>} Save draft and preview</button>
+        </fieldset>
+        {canCreateDraft?<button disabled={busy||loading||!devices.length||selectedDevice?.osDetection.status!=='supported'} className="inline-flex items-center gap-2 rounded-lg bg-[#d6ff8a] px-4 py-2.5 text-sm font-bold text-[#10150b] disabled:opacity-50">{busy?<RefreshCw size={15} className="animate-spin"/>:<Save size={15}/>} Save draft and preview</button>:<p className="text-xs text-slate-500">You can review saved drafts. Configuration draft creation is not granted to your role.</p>}
         {!devices.length&&!loading&&<p className="text-xs text-slate-500">Enroll a switch in Fleet Inventory before creating a plan.</p>}
         {error&&<p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
         {notice&&<p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-3 text-sm text-emerald-200">{notice}</p>}
@@ -302,7 +446,7 @@ function StatusBadge({ status }: { status: string }) {
   return <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${map[status] ?? map.unknown}`}><span className="size-1.5 rounded-full bg-current"/>{status}</span>
 }
 
-function AlarmRow({ alarm, onResolve }: { alarm: DeviceAlarm; onResolve: (id: number) => void }) {
+function AlarmRow({ alarm, onResolve, canResolve }: { alarm: DeviceAlarm; onResolve: (id: number) => void; canResolve:boolean }) {
   const sevColor = alarm.severity === 'CRITICAL' ? 'text-rose-300' : alarm.severity === 'WARNING' ? 'text-amber-300' : 'text-slate-400'
   return <div className="flex items-start gap-3 border-b border-white/[.055] py-3 last:border-0">
     <AlertTriangle size={15} className={`mt-0.5 shrink-0 ${sevColor}`} />
@@ -315,7 +459,7 @@ function AlarmRow({ alarm, onResolve }: { alarm: DeviceAlarm; onResolve: (id: nu
       <p className="mt-1 text-xs text-slate-400">{alarm.message}</p>
       <time className="mt-1 block text-[10px] text-slate-600">{formatTime(alarm.time)}</time>
     </div>
-    {!alarm.resolved && (
+    {!alarm.resolved && canResolve && (
       <button onClick={() => onResolve(alarm.id)} title="Resolve alarm"
         className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border border-emerald-400/20 bg-emerald-400/10 text-emerald-300 hover:bg-emerald-400/20 transition">
         <CheckCircle size={13}/>
@@ -352,7 +496,7 @@ function formatRate(value: number|null) {
   return `${value.toFixed(0)} bps`
 }
 
-function DeviceDetailPanel({ deviceId, onClose }: { deviceId: number; onClose: () => void }) {
+function DeviceDetailPanel({ deviceId, onClose, canResolveAlarms }: { deviceId: number; onClose: () => void; canResolveAlarms:boolean }) {
   const [detail, setDetail] = useState<DeviceDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<'overview'|'interfaces'|'alarms'>('overview')
@@ -458,7 +602,7 @@ function DeviceDetailPanel({ deviceId, onClose }: { deviceId: number; onClose: (
 
             {tab === 'alarms' && (
               <div>
-                {detail.alarms.map(alarm => <AlarmRow key={alarm.id} alarm={alarm} onResolve={resolveAlarm}/>)}
+                {detail.alarms.map(alarm => <AlarmRow key={alarm.id} alarm={alarm} onResolve={resolveAlarm} canResolve={canResolveAlarms}/>)}
                 {!detail.alarms.length && <div className="grid place-items-center gap-3 py-12 text-sm text-slate-500"><CircleCheck size={24} className="text-emerald-400"/>No alarm history for this device.</div>}
               </div>
             )}
@@ -521,7 +665,7 @@ function DeviceEditor({ device, models, onClose, onSave }: {
   </div>
 }
 
-function InventoryView() {
+function InventoryView({ permissions }: { permissions:string[] }) {
   const [devices, setDevices] = useState<InventoryDevice[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -537,8 +681,15 @@ function InventoryView() {
   const [actionError, setActionError] = useState('')
   const [saving, setSaving] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const canCreate = permissions.includes('devices.create')
+  const canUpdate = permissions.includes('devices.update')
+  const canDelete = permissions.includes('devices.delete')
+  const canResolveAlarms = permissions.includes('alarms.resolve')
+  const canManageDevices = canCreate || canUpdate || canDelete
 
-  useEffect(() => { dashboardApi.deviceModels().then(setModels).catch(() => setModels([])) }, [])
+  useEffect(() => {
+    if (canCreate || canUpdate) dashboardApi.deviceModels().then(setModels).catch(() => setModels([]))
+  }, [canCreate, canUpdate])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -605,7 +756,7 @@ function InventoryView() {
           {loading ? <RefreshCw size={13} className="animate-spin"/> : null}
           <span>{total} device{total !== 1 ? 's' : ''}</span>
         </div>
-        <button onClick={()=>{setActionError('');setSelectedId(null);setEditorDevice(null)}} className="inline-flex items-center gap-2 rounded-lg bg-[#d6ff8a] px-3.5 py-2 text-xs font-bold text-[#10150b] transition hover:bg-[#e2ffad]"><Plus size={15}/> Add device</button>
+        {canCreate&&<button onClick={()=>{setActionError('');setSelectedId(null);setEditorDevice(null)}} className="inline-flex items-center gap-2 rounded-lg bg-[#d6ff8a] px-3.5 py-2 text-xs font-bold text-[#10150b] transition hover:bg-[#e2ffad]"><Plus size={15}/> Add device</button>}
       </div>
       {actionError&&!deleteTarget&&<div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-400/20 bg-rose-400/8 px-4 py-3 text-sm text-rose-300"><AlertTriangle size={15}/>{actionError}</div>}
 
@@ -624,7 +775,7 @@ function InventoryView() {
                 <th className="px-4 py-3">Interfaces</th>
                 <th className="px-4 py-3">Alarms</th>
                 <th className="px-4 py-3">Last poll</th>
-                <th className="px-4 py-3 text-right">Manage</th>
+                {canManageDevices&&<th className="px-4 py-3 text-right">Manage</th>}
               </tr>
             </thead>
             <tbody>
@@ -653,10 +804,10 @@ function InventoryView() {
                       : <span className="text-xs text-slate-600">—</span>}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">{device.lastPoll ? formatTime(device.lastPoll) : '—'}</td>
-                  <td className="px-4 py-3"><div className="flex justify-end gap-1">
-                    <button aria-label={`Edit ${device.hostname}`} title="Edit device" onClick={event=>{event.stopPropagation();setActionError('');setSelectedId(null);setEditorDevice(device)}} className="grid size-8 place-items-center rounded-lg border border-white/8 text-slate-500 hover:border-[#d6ff8a]/30 hover:text-[#d6ff8a]"><Pencil size={14}/></button>
-                    <button aria-label={`Delete ${device.hostname}`} title="Delete device" onClick={event=>{event.stopPropagation();setActionError('');setDeleteTarget(device)}} className="grid size-8 place-items-center rounded-lg border border-white/8 text-slate-500 hover:border-rose-400/30 hover:text-rose-300"><Trash2 size={14}/></button>
-                  </div></td>
+                  {canManageDevices&&<td className="px-4 py-3"><div className="flex justify-end gap-1">
+                    {canUpdate&&<button aria-label={`Edit ${device.hostname}`} title="Edit device" onClick={event=>{event.stopPropagation();setActionError('');setSelectedId(null);setEditorDevice(device)}} className="grid size-8 place-items-center rounded-lg border border-white/8 text-slate-500 hover:border-[#d6ff8a]/30 hover:text-[#d6ff8a]"><Pencil size={14}/></button>}
+                    {canDelete&&<button aria-label={`Delete ${device.hostname}`} title="Delete device" onClick={event=>{event.stopPropagation();setActionError('');setDeleteTarget(device)}} className="grid size-8 place-items-center rounded-lg border border-white/8 text-slate-500 hover:border-rose-400/30 hover:text-rose-300"><Trash2 size={14}/></button>}
+                  </div></td>}
                 </tr>
               ))}
             </tbody>
@@ -681,9 +832,9 @@ function InventoryView() {
       </div>
 
       {selectedId != null && (
-        <DeviceDetailPanel deviceId={selectedId} onClose={() => setSelectedId(null)}/>
+        <DeviceDetailPanel deviceId={selectedId} onClose={() => setSelectedId(null)} canResolveAlarms={canResolveAlarms}/>
       )}
-      {editorDevice !== undefined&&<DeviceEditor device={editorDevice} models={models} onClose={()=>setEditorDevice(undefined)} onSave={saveDevice}/>}
+      {editorDevice !== undefined&&((editorDevice===null&&canCreate)||(editorDevice!==null&&canUpdate))&&<DeviceEditor device={editorDevice} models={models} onClose={()=>setEditorDevice(undefined)} onSave={saveDevice}/>}
       {deleteTarget&&<div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4 backdrop-blur-sm"><section role="alertdialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0c1210] p-6 shadow-2xl"><div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-400/10 text-rose-300"><Trash2 size={18}/></div><div><h2 className="font-semibold text-white">Delete {deleteTarget.hostname}?</h2><p className="mt-2 text-sm leading-6 text-slate-400">This removes the device from inventory and deletes its stored topology links. This action cannot be undone.</p></div></div>{actionError&&<p role="alert" className="mt-4 text-sm text-rose-300">{actionError}</p>}<div className="mt-6 flex justify-end gap-2"><button onClick={()=>setDeleteTarget(null)} className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-400 hover:text-white">Cancel</button><button disabled={saving} onClick={deleteDevice} className="inline-flex items-center gap-2 rounded-lg bg-rose-400 px-4 py-2 text-sm font-bold text-[#1b090c] hover:bg-rose-300 disabled:opacity-50">{saving&&<RefreshCw size={14} className="animate-spin"/>}Delete device</button></div></section></div>}
     </div>
   )
@@ -695,6 +846,7 @@ function formatTime(value:string) { return value ? new Intl.DateTimeFormat(undef
 // ────────────────────────── APP ROOT ──────────────────────────
 export default function App() {
   const [authenticated, setAuthenticated] = useState<boolean|null>(null)
+  const [session, setSession] = useState<AuthSession|null>(null)
   const [data, setData] = useState(emptyDashboard)
   const [view, setView] = useState<View>('overview')
   const [loading, setLoading] = useState(false)
@@ -704,18 +856,37 @@ export default function App() {
   const [changingMode, setChangingMode] = useState(false)
 
   const load = useCallback(async () => {
+    if (!session?.permissions.includes('dashboard.read')) return
     setLoading(true)
     try { setData(await dashboardApi.dashboard()); setError('') }
-    catch (err) { if (err instanceof ApiError && err.status===401) setAuthenticated(false); else setError('Telemetry service is temporarily unavailable.') }
+    catch (err) {
+      if (err instanceof ApiError && err.status===401) { setAuthenticated(false); setSession(null) }
+      else setError('Telemetry service is temporarily unavailable.')
+    }
     finally { setLoading(false) }
-  }, [])
+  }, [session])
 
-  useEffect(()=>{ dashboardApi.session().then(()=>setAuthenticated(true)).catch(()=>setAuthenticated(false)) },[])
-  useEffect(()=>{ if(!authenticated)return; dashboardApi.monitoringMode().then(result=>{setMonitoringMode(result.mode);setModeState(result)}).catch(()=>setError('Unable to read the active device mode.')) },[authenticated])
-  useEffect(()=>{ if(!authenticated)return; const first=window.setTimeout(load,0); const id=window.setInterval(load,15000); return()=>{ window.clearTimeout(first); window.clearInterval(id) } },[authenticated,load])
+  useEffect(()=>{ dashboardApi.session().then(current=>{setSession(current);setAuthenticated(true)}).catch(()=>{setSession(null);setAuthenticated(false)}) },[])
+  useEffect(()=>{
+    if(!authenticated||!session?.permissions.includes('monitoring_mode.read')) return
+    dashboardApi.monitoringMode().then(result=>{setMonitoringMode(result.mode);setModeState(result)}).catch(()=>setError('Unable to read the active device mode.'))
+  },[authenticated,session])
+  useEffect(()=>{ if(!authenticated||!session?.permissions.includes('dashboard.read'))return; const first=window.setTimeout(load,0); const id=window.setInterval(load,15000); return()=>{ window.clearTimeout(first); window.clearInterval(id) } },[authenticated,session,load])
+
+  const hasPermission = (permission:string) => session?.permissions.includes(permission) ?? false
+  const nav: {id:View,label:string,icon:React.ReactNode,count?:number}[] = [
+    ...(hasPermission('dashboard.read')?[{id:'overview' as View,label:'Operations',icon:<LayoutDashboard size={18}/>}]:[]),
+    ...(hasPermission('dashboard.read')?[{id:'topology' as View,label:'Network topology',icon:<Network size={18}/>,count:data.topology.length}]:[]),
+    ...(hasPermission('inventory.read')?[{id:'inventory' as View,label:'Fleet inventory',icon:<Server size={18}/>,count:data.overview.monitored}]:[]),
+    ...(hasPermission('configuration.read')?[{id:'configuration' as View,label:'Switch configuration',icon:<Settings2 size={18}/>}]:[]),
+    ...(hasPermission('dashboard.read')?[{id:'alerts' as View,label:'Active alerts',icon:<AlertTriangle size={18}/>,count:data.overview.openAlerts}]:[]),
+    ...(hasPermission('audit.read')?[{id:'audit' as View,label:'Audit events',icon:<ClipboardList size={18}/>}]:[]),
+    ...(hasPermission('roles.manage')&&hasPermission('users.manage')?[{id:'access' as View,label:'Access control',icon:<ShieldAlert size={18}/>}]:[]),
+  ]
+  const activeView = nav.some(item=>item.id===view)?view:nav[0]?.id??'overview'
 
   async function changeMode(nextMode:MonitoringMode) {
-    if (!monitoringMode || nextMode===monitoringMode || changingMode) return
+    if (!hasPermission('monitoring_mode.manage')||!monitoringMode || nextMode===monitoringMode || changingMode) return
     const targetCount=nextMode==='test'?modeState?.testDeviceCount??0:modeState?.liveDeviceCount??0
     const scope = nextMode==='test'
       ? `This will poll ${targetCount} monitored mock device${targetCount===1?'':'s'}.`
@@ -733,16 +904,15 @@ export default function App() {
   }
 
   if(authenticated===null) return <div className="grid min-h-screen place-items-center bg-[#07100f] text-emerald-300"><RefreshCw className="animate-spin"/></div>
-  if(!authenticated) return <Login onAuthenticated={()=>setAuthenticated(true)}/>
+  if(!authenticated) return <Login onAuthenticated={current=>{setSession(current);setMonitoringMode(null);setModeState(null);setAuthenticated(true)}}/>
 
-  const nav: {id:View,label:string,icon:React.ReactNode,count?:number}[] = [
-    {id:'overview',label:'Operations',icon:<LayoutDashboard size={18}/>},
-    {id:'topology',label:'Network topology',icon:<Network size={18}/>,count:data.topology.length},
-    {id:'inventory',label:'Fleet inventory',icon:<Server size={18}/>,count:data.overview.monitored},
-    {id:'configuration',label:'Switch configuration',icon:<Settings2 size={18}/>},
-    {id:'alerts',label:'Active alerts',icon:<AlertTriangle size={18}/>,count:data.overview.openAlerts},
-    {id:'audit',label:'Audit events',icon:<ClipboardList size={18}/>},
-  ]
+  async function signOut() {
+    try {
+      await dashboardApi.logout()
+      setSession(null);setMonitoringMode(null);setModeState(null);setAuthenticated(false)
+    }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to terminate the server session.') }
+  }
 
   return (
     <div className="min-h-screen bg-[#07100f] text-slate-300">
@@ -756,7 +926,7 @@ export default function App() {
           <p className="px-3 py-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-600">Monitor</p>
           {nav.map(item=>(
             <button key={item.id} onClick={()=>setView(item.id)}
-              className={`mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${view===item.id?'bg-emerald-400/10 text-emerald-300':'text-slate-500 hover:bg-white/[.035] hover:text-slate-300'}`}>
+              className={`mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${activeView===item.id?'bg-emerald-400/10 text-emerald-300':'text-slate-500 hover:bg-white/[.035] hover:text-slate-300'}`}>
               {item.icon}<span className="flex-1 text-left">{item.label}</span>
               {item.count!=null&&<span className="rounded bg-black/20 px-1.5 py-0.5 text-[10px]">{item.count}</span>}
             </button>
@@ -771,9 +941,9 @@ export default function App() {
           <p className="mb-3 px-2 text-[10px] leading-4 tracking-wide text-slate-600">A network operations platform by <span className="text-slate-400">Code Crafted Labs</span></p>
           <div className="mb-3 flex items-center gap-3 rounded-lg bg-white/[.025] p-3">
             <div className="grid size-8 place-items-center rounded-full bg-emerald-400/10 text-emerald-300"><ShieldCheck size={16}/></div>
-            <div><p className="text-xs font-medium text-slate-300">Administrator</p><p className="text-[10px] text-emerald-400">Secure session</p></div>
+            <div><p className="text-xs font-medium text-slate-300">{session?.username??'Operator'}</p><p className="text-[10px] text-emerald-400">{session?.role??'Authenticated'} · secure session</p></div>
           </div>
-          <button onClick={async()=>{await dashboardApi.logout();setAuthenticated(false)}} className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-500 hover:text-rose-300"><LogOut size={15}/>Terminate session</button>
+          <button onClick={signOut} className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-500 hover:text-rose-300"><LogOut size={15}/>Terminate session</button>
         </div>
       </aside>
 
@@ -782,39 +952,42 @@ export default function App() {
         <header className="sticky top-0 z-10 flex h-20 items-center gap-4 border-b border-white/7 bg-[#07100f]/90 px-5 backdrop-blur-xl sm:px-8">
           <div className="lg:hidden flex items-center gap-2"><img src="/ccl-logo-dark.png" alt="Code Crafted Labs" className="size-8 rounded-full object-cover"/><Radio className="text-[#d6ff8a]"/></div>
           <div className="flex-1"/>
-          <label className="flex items-center gap-2 text-xs">
+          {hasPermission('monitoring_mode.read')&&<label className="flex items-center gap-2 text-xs">
             <span className="hidden text-slate-500 sm:inline">Device mode</span>
-            <select aria-label="Device mode" value={monitoringMode ?? ''} disabled={!monitoringMode||changingMode}
+            <select aria-label="Device mode" value={monitoringMode ?? ''} disabled={!monitoringMode||changingMode||!hasPermission('monitoring_mode.manage')}
               onChange={event=>changeMode(event.target.value as MonitoringMode)}
               className={`rounded-lg border px-3 py-2 text-xs font-semibold outline-none ${monitoringMode==='production'?'border-rose-400/40 bg-rose-400/10 text-rose-200':'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'} disabled:opacity-60`}>
               <option value="test">TEST · mock devices</option>
               <option value="production">PRODUCTION · real devices</option>
             </select>
-          </label>
-          <button onClick={load} aria-label="Refresh dashboard" className="grid size-9 place-items-center rounded-lg border border-white/8 text-slate-500 hover:text-emerald-300">
+          </label>}
+          {hasPermission('dashboard.read')&&<button onClick={load} aria-label="Refresh dashboard" className="grid size-9 place-items-center rounded-lg border border-white/8 text-slate-500 hover:text-emerald-300">
             <RefreshCw className={loading?'animate-spin':''} size={16}/>
-          </button>
-          <div className="hidden items-center gap-2 text-xs text-slate-500 sm:flex">
+          </button>}
+          {hasPermission('dashboard.read')&&<div className="hidden items-center gap-2 text-xs text-slate-500 sm:flex">
             <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"/>Pipeline connected
-          </div>
+          </div>}
         </header>
 
         <main className="mx-auto max-w-[1500px] p-5 sm:p-8">
+          {!nav.length?<section className="panel p-8 text-center"><h1 className="text-lg font-semibold text-white">No permissions assigned</h1><p className="mt-2 text-sm text-slate-400">Contact an administrator to request access to NMS modules.</p></section>:<>
           <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-emerald-400"><Activity size={13}/>{view==='configuration'?'Change planning':'Live telemetry'}</p>
-              <h1 className="text-2xl font-semibold tracking-tight text-white">{nav.find(item=>item.id===view)?.label}</h1>
-              <p className="mt-1 text-xs text-slate-500">{view==='configuration'?'Draft planning only · no commands are sent to devices':monitoringMode==='test'?`Test mode · ${modeState?.testDeviceCount??'…'} monitored mock devices`:monitoringMode==='production'?`Production mode · ${modeState?.liveDeviceCount??'…'} monitored real devices`:'Reading active device mode…'}</p>
+              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-emerald-400"><Activity size={13}/>{activeView==='configuration'?'Change planning':'Live telemetry'}</p>
+              <h1 className="text-2xl font-semibold tracking-tight text-white">{nav.find(item=>item.id===activeView)?.label}</h1>
+              <p className="mt-1 text-xs text-slate-500">{activeView==='configuration'?'Draft planning only · no commands are sent to devices':monitoringMode==='test'?`Test mode · ${modeState?.testDeviceCount??'…'} monitored mock devices`:monitoringMode==='production'?`Production mode · ${modeState?.liveDeviceCount??'…'} monitored real devices`:'Reading active device mode…'}</p>
             </div>
             <p className="text-xs text-slate-600">Last synchronized {formatTime(data.generatedAt)}</p>
           </div>
           {error&&<div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/8 p-3 text-sm text-amber-200"><AlertTriangle size={16}/>{error}</div>}
-          {view==='overview'&&<Overview data={data}/>}
-          {view==='topology'&&<TopologyMap data={data}/>}
-          {view==='inventory'&&<InventoryView key={monitoringMode ?? 'loading'}/>}
-          {view==='configuration'&&<ConfigurationView/>}
-          {view==='alerts'&&<Alerts events={data.events}/>}
-          {view==='audit'&&<AuditView/>}
+          {activeView==='overview'&&hasPermission('dashboard.read')&&<Overview data={data}/>}
+          {activeView==='topology'&&hasPermission('dashboard.read')&&<TopologyMap data={data}/>}
+          {activeView==='inventory'&&hasPermission('inventory.read')&&<InventoryView key={monitoringMode ?? 'loading'} permissions={session?.permissions??[]}/>}
+          {activeView==='configuration'&&hasPermission('configuration.read')&&<ConfigurationView canCreateDraft={hasPermission('configuration.draft.create')}/>}
+          {activeView==='alerts'&&hasPermission('dashboard.read')&&<Alerts events={data.events}/>}
+          {activeView==='audit'&&hasPermission('audit.read')&&<AuditView/>}
+          {activeView==='access'&&hasPermission('roles.manage')&&hasPermission('users.manage')&&<AccessControlView permissions={session?.permissions??[]} username={session?.username??''}/>}
+          </>}
         </main>
       </div>
     </div>

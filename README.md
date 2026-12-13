@@ -10,12 +10,14 @@ readiness without a deployment-specific pilot.
 ## Architecture and implementation guide
 
 [`docs/architecture.md`](docs/architecture.md) is the code-aligned guide to
-startup, service/network boundaries, polling and data flow, database tables,
-alarm rules, API/authentication, UI requests, package responsibilities, known
-gaps, and the files to change when implementing a feature. It describes current
-behavior, not a target design.
+the current architecture. It includes a repository tree with file
+responsibilities, a current-versus-planned architecture graph, startup and
+data flows, API/authentication, and known gaps.
 
 The shorter operational workflow is in [`docs/running.md`](docs/running.md).
+The desired product capabilities and their proposed delivery sequence are in
+[`docs/product-future-scope.md`](docs/product-future-scope.md). Planned scope is
+not a statement that those features are implemented or committed for delivery.
 
 ## 🚀 Deployment & Operational Verification
 
@@ -27,15 +29,10 @@ For a real-device pilot and production-readiness checklist, see the
 Compose and Telegraf configurations are for the simulated demo environment and
 must be adapted and security-reviewed before polling real equipment.
 
-The PRL client-specification gap analysis and staged delivery plan are in
-[`docs/client-requirements-gap-plan.md`](docs/client-requirements-gap-plan.md).
-The client-facing response draft, indicative timeline, assumptions, and
-internal delivery checklist are in
-[`docs/client-response-and-delivery-estimate.md`](docs/client-response-and-delivery-estimate.md).
-
-The prioritized operator-product roadmap derived from the supplied NMS
-references is documented in
-[`docs/product-future-scope.md`](docs/product-future-scope.md).
+PRL-specific requirements and response drafts are kept separate from the
+product roadmap: see [`docs/client-requirements-gap-plan.md`](docs/client-requirements-gap-plan.md)
+and [`docs/client-response-and-delivery-estimate.md`](docs/client-response-and-delivery-estimate.md)
+only when working on that client evaluation.
 
 ### Secure React command center
 
@@ -47,13 +44,17 @@ Create local secrets before starting the stack:
 
 ```bash
 cp .env.example .env
-# Replace every placeholder. Generate the operator token with:
-openssl rand -base64 48
+# Replace every placeholder. Generate NMS_JWT_SECRET with:
+openssl rand -hex 32
+# Start the database and create the first administrator interactively:
+docker compose run --build --rm -it nms-middleware /usr/local/bin/nms-middleware bootstrap-admin -username admin
+# Start the NMS services:
 docker compose up --build -d
 ```
 
-Enter the `NMS_BOOTSTRAP_TOKEN` value stored in the Git-ignored `.env` at the
-command-center login. Retrieval and rotation instructions are in
+Sign in with the username and password created by the one-time bootstrap
+command. The password is prompted interactively and is never passed in command
+arguments. JWT secret rotation and account management instructions are in
 [`docs/running.md`](docs/running.md). For any networked deployment, terminate
 approved TLS in front of the UI and complete the controls in
 `docs/ui-security-baseline.md`; the loopback HTTP binding is development only.
