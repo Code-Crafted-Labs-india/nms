@@ -1,6 +1,6 @@
 # 📑 PROJECT_STATUS.md
 
-> Last updated: 2026-10-12. Scope source: [`docs/product-future-scope.md`](docs/product-future-scope.md)
+> Last updated: 2026-11-14. Scope source: [`docs/product-future-scope.md`](docs/product-future-scope.md)
 >
 > Architecture documentation: [`docs/architecture.md`](docs/architecture.md) is
 > the code-aligned description of current runtime behavior and is the place to
@@ -228,9 +228,10 @@ duplicates.
 
 ---
 
-## 9. Future work
+## 9. Scope boundary
 
-The full intended product scope and sequencing belong in
-[`docs/product-future-scope.md`](docs/product-future-scope.md). This status file
-records implementation state and known constraints; planned items there are
-not delivered capabilities.
+Only the pasted PRL specification clauses 1–13 define active requirements.
+Items outside those clauses are out of scope unless PRL approves them in
+writing. See [docs/product-future-scope.md](docs/product-future-scope.md) for
+the current scope statement and [docs/client-requirements-gap-plan.md](docs/client-requirements-gap-plan.md)
+for the compliance matrix.
