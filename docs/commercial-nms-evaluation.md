@@ -13,6 +13,31 @@ count, required license scope, and proof-of-concept results are not yet
 available. Requirements 1 and 13 are satisfied only if the selected product
 and support arrangement meet PRL's OEM/commercial-product conditions.
 
+## Progress and timeline checkpoint — 2026-11-14
+
+- Requirement coverage and the initial product-fit questions are documented in
+  [`client-requirements-gap-plan.md`](client-requirements-gap-plan.md) and the
+  [source transcription](prl-requirements-source.md). The received source cuts
+  off in the last sentence of clause 13; recover that text before submission.
+- The OpManager API read-only inventory slice is in progress on
+  `feat/commercial-nms-adoption`. The working tree currently contains
+  uncommitted changes. It is not considered release-ready or merged until
+  live integration validation is complete. On 2026-11-14, `go test ./...`
+  passed in Ubuntu with `CGO_ENABLED=0`, and the UI production build passed
+  with Bun. OpManager client tests use a mocked API; no live lab credentials
+  are configured.
+- Next checkpoint: validate URL, authentication, pagination, timeout/error
+  handling, TLS, and returned fields against an authorized lab account. Then
+  review and merge the finished branch. Remind the user to test and merge it.
+- Indicative schedule remains 2–4 weeks for the eligibility/scope gate,
+  4–6 weeks for device/platform discovery, 4–12 weeks for commercial product
+  selection/procurement, and 8–12 months from kickoff for the commercial path
+  through multi-campus acceptance. These ranges overlap where noted in the
+  delivery estimate and must be rebaselined after Gate 0 and discovery.
+- New feature work belongs on a dedicated `feat/...` branch. Merge only after
+  implementation and tests are complete; remind the user to test and merge
+  each finished branch.
+
 ## Why OpManager is the leading candidate
 
 ManageEngine's current product documentation describes:
