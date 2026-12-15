@@ -51,6 +51,19 @@ export type ConfigurationDevice = {
   id:number; hostname:string; ipAddress:string; deviceType:string
   osDetection:ConfigurationOSDetection
 }
+export type ConfigurationTemplate = {
+  id:number; name:string; vendor:string; model:string; os_family:string; os_version:string
+  profile:string; description:string; commands:string[]; created_by:string; updated_by:string
+  created_at:string; updated_at:string
+}
+export type ConfigurationTemplatePayload = {
+  name:string; vendor:string; model:string; os_family:string; os_version:string
+  profile:string; description:string; commands:string[]
+}
+export type ConfigurationTemplatePlanResponse = {
+  id:number; hostname:string; template:string; profile:string; commands:string[]
+  status:'draft'; message:string
+}
 export type DevicePayload = {
   hostname: string; ip_address: string; device_type: string; location: string
   snmp_community: string; snmp_version: string; is_monitored: boolean
@@ -121,4 +134,9 @@ export const dashboardApi = {
   configurationPlans() { return request<{plans:ConfigurationPlan[]}>('/api/v1/configuration/plans') },
   configurationDevices() { return request<{devices:ConfigurationDevice[]}>('/api/v1/configuration/devices') },
   createConfigurationPlan(payload:ConfigurationPlanRequest) { return request<{id:number;hostname:string;profile:string;operation:string;commands:string[];status:'draft'}>('/api/v1/configuration/plans',{method:'POST',body:JSON.stringify(payload)}) },
+  configurationTemplates() { return request<{templates:ConfigurationTemplate[]}>('/api/v1/configuration/templates') },
+  createConfigurationTemplate(payload:ConfigurationTemplatePayload) { return request<{template:ConfigurationTemplate}>('/api/v1/configuration/templates',{method:'POST',body:JSON.stringify(payload)}) },
+  updateConfigurationTemplate(id:number,payload:ConfigurationTemplatePayload) { return request<{template:ConfigurationTemplate}>(`/api/v1/configuration/templates/${id}`,{method:'PUT',body:JSON.stringify(payload)}) },
+  deleteConfigurationTemplate(id:number) { return request<void>(`/api/v1/configuration/templates/${id}`,{method:'DELETE'}) },
+  createConfigurationTemplatePlan(id:number,deviceId:number,variables:Record<string,string>) { return request<ConfigurationTemplatePlanResponse>(`/api/v1/configuration/templates/${id}/plans`,{method:'POST',body:JSON.stringify({device_id:deviceId,variables})}) },
 }

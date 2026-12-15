@@ -222,6 +222,50 @@ Kind regards,
   and testing. Do not describe the draft-only VLAN workflow as full
   configuration management.
 
+## Client update and follow-up (2026-12-15)
+
+### Information received
+
+The client has stated that:
+
+- Operating systems and firmware differ across vendors.
+- The management IP will be `192.168.0.1`; its role is not yet clear.
+- Switches support SNMP v1, v2, and v3.
+- MIB files have been shared; their vendor/model/firmware mapping still needs
+  confirmation.
+- ACLs are not configured by default.
+- The required product must configure switches, not only monitor them.
+
+These are client-reported inputs, not yet validated against a device inventory
+or lab. Vendor/model/OS/firmware combinations, device and interface counts,
+and supported configuration methods remain unknown.
+
+### Interface-count clarification
+
+The interface count is the number of ports/interfaces on each switch (and the
+aggregate across the deployment), which is needed to size polling, storage,
+and licensing. It cannot be determined from the information received so far.
+Ask the client to provide the count per switch model and total deployed count,
+and clarify whether they mean physical ports only or also logical interfaces
+such as VLAN interfaces and link aggregations.
+
+### Next client clarification
+
+Use the revised question set in
+[`client-clarification-questions-draft.md`](client-clarification-questions-draft.md).
+In particular, confirm whether `192.168.0.1` is one switch's address, the NMS
+address, a gateway, or a proposed/default address; request a unique management
+IP per device; map each supplied MIB to its vendor/model/firmware; confirm the
+exact SNMP variants and SNMPv3 security settings; and establish whether ACL
+creation is part of the requested configuration scope despite ACLs not being
+configured by default.
+
+The client's request for “all features” confirms that configuration is
+required, but it does not define a testable scope by itself. Obtain a
+vendor/model-specific list of required parameters, approved write method,
+change controls, verification steps, and rollback criteria before estimating
+or claiming support.
+
 ## Internal work required before sending or committing
 
 ### Decisions and approvals

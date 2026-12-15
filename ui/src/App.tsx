@@ -4,8 +4,8 @@ import {
   Activity, AlertTriangle, Bell, CheckCircle, ChevronLeft, ChevronRight, ClipboardList,
   CircleCheck, Cpu, Filter, LayoutDashboard, LockKeyhole, LogOut,
   MemoryStick, Network, Plus, Radio, RefreshCw, Search,
-  Server, ShieldCheck, Wifi, WifiOff, X, Zap, Settings2, ShieldAlert, Save,
-  Pencil, Trash2,
+  Server, ShieldCheck, Wifi, WifiOff, X, Zap, ShieldAlert, Save,
+  Pencil, Trash2, FileCode2, Play,
 } from 'lucide-react'
 import {
   ApiError, dashboardApi,
@@ -13,10 +13,11 @@ import {
   type DashboardData, type MetricPoint,
   type InventoryDevice, type DeviceDetail, type DeviceAlarm, type DeviceInterface,
   type DeviceModel, type DevicePayload, type AuditEvent, type MonitoringMode, type MonitoringModeState,
-  type ConfigurationPlan, type ConfigurationPlanRequest, type ConfigurationDevice, type RolePayload,
+  type RolePayload,
 } from './api'
+import { ConfigurationRunPage, ConfigurationTemplatesPage } from './configuration'
 
-type View = 'overview' | 'topology' | 'alerts' | 'inventory' | 'configuration' | 'audit' | 'access'
+type View = 'overview' | 'topology' | 'alerts' | 'inventory' | 'configurationTemplates' | 'configurationRun' | 'audit' | 'access'
 const emptyDashboard: DashboardData = {
   generatedAt: '', overview: { monitored: 0, online: 0, offline: 0, openAlerts: 0 },
   devices: [], events: [], latency: [], cpu: [], memory: [], topology: [],
@@ -337,102 +338,6 @@ function AccessControlView({ permissions, username }: { permissions:string[]; us
         </tbody></table></div>
       </section>}
     </>}
-  </div>
-}
-
-function ConfigurationView({ canCreateDraft }: { canCreateDraft:boolean }) {
-  const [devices,setDevices] = useState<ConfigurationDevice[]>([])
-  const [plans,setPlans] = useState<ConfigurationPlan[]>([])
-  const [deviceID,setDeviceID] = useState('')
-  const [operation,setOperation] = useState<'create_vlan'|'configure_port'>('create_vlan')
-  const [vlanID,setVlanID] = useState('10')
-  const [vlanName,setVlanName] = useState('users')
-  const [iface,setIface] = useState('eth-0-1')
-  const [portMode,setPortMode] = useState<'access'|'trunk'>('access')
-  const [allowed,setAllowed] = useState('10,20')
-  const [preview,setPreview] = useState<string[]>([])
-  const [busy,setBusy] = useState(false)
-  const [loading,setLoading] = useState(true)
-  const [error,setError] = useState('')
-  const [notice,setNotice] = useState('')
-  const selectedDevice=devices.find(device=>String(device.id)===deviceID)
-  const profile=selectedDevice?.osDetection.profile??''
-
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    try {
-      const [configuration,result] = await Promise.all([dashboardApi.configurationDevices(),dashboardApi.configurationPlans()])
-      setDevices(configuration.devices)
-      setPlans(result.plans)
-      if (!configuration.devices.some(device=>String(device.id)===deviceID)) setDeviceID(configuration.devices.length?String(configuration.devices[0].id):'')
-      setError('')
-    } catch { setError('Configuration plans or device inventory could not be loaded.') }
-    finally { setLoading(false) }
-  },[deviceID])
-  useEffect(()=>{void refresh()},[refresh])
-
-  function makeRequest(): ConfigurationPlanRequest {
-    const request: ConfigurationPlanRequest = {device_id:Number(deviceID),profile,operation,vlan_id:Number(vlanID)}
-    if(operation==='create_vlan') request.vlan_name=vlanName.trim()
-    else {
-      request.interface=iface.trim(); request.port_mode=portMode
-      if(portMode==='trunk') request.allowed_vlans=allowed.split(',').map(value=>Number(value.trim()))
-    }
-    return request
-  }
-  async function createPlan(event:FormEvent) {
-    event.preventDefault();setBusy(true);setError('');setNotice('');setPreview([])
-    if(!canCreateDraft) {
-      setError('You do not have permission to create configuration drafts.')
-      setBusy(false)
-      return
-    }
-    if(!selectedDevice||selectedDevice.osDetection.status!=='supported'||!profile) {
-      setError(selectedDevice?.osDetection.reason||'Select a device with a detected, supported OS version before preparing commands.')
-      setBusy(false)
-      return
-    }
-    try {
-      const result=await dashboardApi.createConfigurationPlan(makeRequest())
-      setPreview(result.commands);setNotice(`Draft ${result.id} saved for ${result.hostname}. No switch command was sent.`)
-      const updated=await dashboardApi.configurationPlans();setPlans(updated.plans)
-    } catch(err) {setError(err instanceof Error?err.message:'Unable to save the configuration draft.')}
-    finally {setBusy(false)}
-  }
-  const input='mt-1.5 w-full rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2.5 text-sm text-slate-100 outline-none focus:border-emerald-400/50'
-  const label='block text-xs font-semibold text-slate-400'
-  const profileName=(value:string)=>value==='ats3900-aos@3.3.1.1'?'ATS-3900-24P6X · AOS 3.3.1.1':value.startsWith('ats-cli@')?`ATS CLI · ${value.slice('ats-cli@'.length)}`:value==='ats-cli'?'ATS CLI':value==='routing-v3.3.1'?'Routing Switch CLI · V3.3.1':'No qualified profile'
-  return <div className="space-y-4">
-    <div className="flex items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[.045] p-4">
-      <ShieldAlert size={18} className="mt-0.5 shrink-0 text-amber-300"/>
-      <div><p className="text-sm font-semibold text-amber-200">OS-matched drafts only</p><p className="mt-1 text-xs leading-5 text-slate-400">NMS reads the switch system description and uses a matching profile for the reported OS version. Unsupported or stale identity data blocks draft creation. This view still does not connect to switches or apply commands.</p></div>
-    </div>
-    <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]">
-      <form onSubmit={createPlan} className="panel space-y-5 p-5">
-        <header><p className="label">Change builder</p><h2 className="mt-1 text-lg font-semibold text-white">Create a configuration draft</h2></header>
-        <fieldset disabled={!canCreateDraft} className="grid gap-4 sm:grid-cols-2 disabled:opacity-60">
-          <label className={label}>Target switch<select className={input} value={deviceID} onChange={e=>{setDeviceID(e.target.value);setPreview([]);setNotice('');setError('')}} required><option value="">Select a device</option>{devices.map(d=><option key={d.id} value={d.id}>{d.hostname} · {d.ipAddress}</option>)}</select></label>
-          <div className="rounded-lg border border-white/8 bg-black/15 p-3"><p className={label}>Detected OS and command profile</p>{selectedDevice?.osDetection.status==='supported'?<><p className="mt-2 text-sm font-medium text-slate-200">{selectedDevice.osDetection.family} {selectedDevice.osDetection.version} · {profileName(profile)}</p><p className="mt-1 text-[11px] leading-4 text-emerald-300">{selectedDevice.osDetection.confidence} confidence · {selectedDevice.osDetection.reason}</p><p className="mt-1 text-[10px] text-slate-500">Last identified {formatTime(selectedDevice.osDetection.observedAt)}</p></>:<><p className="mt-2 text-sm text-amber-200">{selectedDevice?.osDetection.family||'Not identified'}{selectedDevice?.osDetection.version?` ${selectedDevice.osDetection.version}`:''}</p><p className="mt-1 text-[11px] leading-4 text-slate-400">{selectedDevice?.osDetection.reason||'Select a switch to inspect its OS identification status.'}</p>{selectedDevice?.osDetection.observedAt&&<p className="mt-1 text-[10px] text-slate-500">Last identified {formatTime(selectedDevice.osDetection.observedAt)}</p>}</>}</div>
-          <label className={label}>Configuration task<select className={input} value={operation} onChange={e=>setOperation(e.target.value as typeof operation)}><option value="create_vlan">Create VLAN</option><option value="configure_port">Configure port VLAN membership</option></select></label>
-          <label className={label}>VLAN ID<input className={input} type="number" min="2" max="4094" value={vlanID} onChange={e=>setVlanID(e.target.value)} required/></label>
-          {operation==='create_vlan'&&<label className={label}>VLAN name<input className={input} value={vlanName} onChange={e=>setVlanName(e.target.value)} maxLength={32} placeholder="users"/></label>}
-          {operation==='configure_port'&&<>
-            <label className={label}>Interface name<input className={input} value={iface} onChange={e=>setIface(e.target.value)} maxLength={32} placeholder={profile.startsWith('ats-cli')?'g0/1':profile.startsWith('ats3900-')?'g0/0/1':'eth-0-1'} required/></label>
-            <label className={label}>Port mode<select className={input} value={portMode} onChange={e=>setPortMode(e.target.value as typeof portMode)}><option value="access">Access</option><option value="trunk">Trunk</option></select></label>
-            {portMode==='trunk'&&<label className={label}>Allowed VLAN IDs<input className={input} value={allowed} onChange={e=>setAllowed(e.target.value)} placeholder="10,20,30"/><span className="mt-1 block text-[10px] font-normal text-slate-600">Comma-separated values, 1–4094.</span></label>}
-          </>}
-        </fieldset>
-        {canCreateDraft?<button disabled={busy||loading||!devices.length||selectedDevice?.osDetection.status!=='supported'} className="inline-flex items-center gap-2 rounded-lg bg-[#d6ff8a] px-4 py-2.5 text-sm font-bold text-[#10150b] disabled:opacity-50">{busy?<RefreshCw size={15} className="animate-spin"/>:<Save size={15}/>} Save draft and preview</button>:<p className="text-xs text-slate-500">You can review saved drafts. Configuration draft creation is not granted to your role.</p>}
-        {!devices.length&&!loading&&<p className="text-xs text-slate-500">Enroll a switch in Fleet Inventory before creating a plan.</p>}
-        {error&&<p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
-        {notice&&<p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-400/5 p-3 text-sm text-emerald-200">{notice}</p>}
-        {!!preview.length&&<div><p className="label">Generated command preview · {profileName(profile)}</p><pre className="mt-2 overflow-x-auto rounded-lg border border-white/8 bg-black/30 p-4 text-xs leading-6 text-emerald-200">{preview.join('\n')}</pre></div>}
-      </form>
-      <aside className="panel p-5"><p className="label">Included in this first slice</p><div className="mt-4 space-y-3 text-sm"><p className="text-slate-300">✓ VLAN creation</p><p className="text-slate-300">✓ Access port VLAN assignment</p><p className="text-slate-300">✓ Trunk mode and allowed VLANs</p><p className="text-slate-500">Device execution, configuration backup and rollback are not enabled.</p></div><div className="mt-5 border-t border-white/8 pt-4"><p className="label">Detection sources</p><p className="mt-2 text-xs leading-5 text-slate-500">NMS uses SNMP sysDescr and the inventory model. Routing Switch V3.3.1, ATS CLI, and ATS-3900-24P6X AOS 3.3.1.1 are recognized. Other Type 3 models and versions remain blocked until qualified.</p></div></aside>
-    </section>
-    <section className="panel overflow-hidden"><header className="flex items-center justify-between border-b border-white/7 px-5 py-4"><div><p className="label">Saved change plans</p><h2 className="mt-1 font-semibold text-white">Draft queue</h2></div><button onClick={()=>void refresh()} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400 hover:text-white">Refresh</button></header>
-      {loading?<p className="p-6 text-sm text-slate-500">Loading plans…</p>:plans.length?<div className="divide-y divide-white/[.06]">{plans.map(plan=><article key={plan.id} className="grid gap-3 p-4 sm:grid-cols-[1fr_auto]"><div><div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-slate-200">{plan.hostname}</strong><span className="rounded-full border border-amber-400/20 bg-amber-400/5 px-2 py-0.5 text-[10px] text-amber-200">DRAFT · NOT APPLIED</span></div><p className="mt-1 text-xs text-slate-500">{plan.operation==='create_vlan'?'Create VLAN':'Configure port'} · {profileName(plan.profile)} · {formatTime(plan.created_at)}</p><pre className="mt-3 overflow-x-auto rounded-lg bg-black/25 p-3 text-[11px] leading-5 text-slate-300">{plan.commands.join('\n')}</pre></div><div className="text-xs text-slate-600">Plan #{plan.id}<br/>by {plan.created_by}</div></article>)}</div>:<p className="p-8 text-center text-sm text-slate-500">No configuration drafts have been saved.</p>}
-    </section>
   </div>
 }
 
@@ -878,7 +783,8 @@ export default function App() {
     ...(hasPermission('dashboard.read')?[{id:'overview' as View,label:'Operations',icon:<LayoutDashboard size={18}/>}]:[]),
     ...(hasPermission('dashboard.read')?[{id:'topology' as View,label:'Network topology',icon:<Network size={18}/>,count:data.topology.length}]:[]),
     ...(hasPermission('inventory.read')?[{id:'inventory' as View,label:'Fleet inventory',icon:<Server size={18}/>,count:data.overview.monitored}]:[]),
-    ...(hasPermission('configuration.read')?[{id:'configuration' as View,label:'Switch configuration',icon:<Settings2 size={18}/>}]:[]),
+    ...(hasPermission('configuration.read')?[{id:'configurationTemplates' as View,label:'Configuration templates',icon:<FileCode2 size={18}/>}]:[]),
+    ...(hasPermission('configuration.read')?[{id:'configurationRun' as View,label:'Run configuration',icon:<Play size={18}/>}]:[]),
     ...(hasPermission('dashboard.read')?[{id:'alerts' as View,label:'Active alerts',icon:<AlertTriangle size={18}/>,count:data.overview.openAlerts}]:[]),
     ...(hasPermission('audit.read')?[{id:'audit' as View,label:'Audit events',icon:<ClipboardList size={18}/>}]:[]),
     ...(hasPermission('roles.manage')&&hasPermission('users.manage')?[{id:'access' as View,label:'Access control',icon:<ShieldAlert size={18}/>}]:[]),
@@ -968,14 +874,17 @@ export default function App() {
             <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"/>Pipeline connected
           </div>}
         </header>
+        <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-b border-white/7 px-3 py-2 lg:hidden">
+          {nav.map(item=><button key={item.id} onClick={()=>setView(item.id)} className={`shrink-0 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition ${activeView===item.id?'bg-emerald-400/10 text-emerald-300':'text-slate-500 hover:bg-white/[.035] hover:text-slate-300'}`}>{item.label}</button>)}
+        </nav>
 
         <main className="mx-auto max-w-[1500px] p-5 sm:p-8">
           {!nav.length?<section className="panel p-8 text-center"><h1 className="text-lg font-semibold text-white">No permissions assigned</h1><p className="mt-2 text-sm text-slate-400">Contact an administrator to request access to NMS modules.</p></section>:<>
           <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-emerald-400"><Activity size={13}/>{activeView==='configuration'?'Change planning':'Live telemetry'}</p>
+              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-emerald-400"><Activity size={13}/>{activeView==='configurationTemplates'||activeView==='configurationRun'?'Switch configuration':'Live telemetry'}</p>
               <h1 className="text-2xl font-semibold tracking-tight text-white">{nav.find(item=>item.id===activeView)?.label}</h1>
-              <p className="mt-1 text-xs text-slate-500">{activeView==='configuration'?'Draft planning only · no commands are sent to devices':monitoringMode==='test'?`Test mode · ${modeState?.testDeviceCount??'…'} monitored mock devices`:monitoringMode==='production'?`Production mode · ${modeState?.liveDeviceCount??'…'} monitored real devices`:'Reading active device mode…'}</p>
+              <p className="mt-1 text-xs text-slate-500">{activeView==='configurationTemplates'||activeView==='configurationRun'?'Template-based change planning · commands are not sent to devices':monitoringMode==='test'?`Test mode · ${modeState?.testDeviceCount??'…'} monitored mock devices`:monitoringMode==='production'?`Production mode · ${modeState?.liveDeviceCount??'…'} monitored real devices`:'Reading active device mode…'}</p>
             </div>
             <p className="text-xs text-slate-600">Last synchronized {formatTime(data.generatedAt)}</p>
           </div>
@@ -983,7 +892,8 @@ export default function App() {
           {activeView==='overview'&&hasPermission('dashboard.read')&&<Overview data={data}/>}
           {activeView==='topology'&&hasPermission('dashboard.read')&&<TopologyMap data={data}/>}
           {activeView==='inventory'&&hasPermission('inventory.read')&&<InventoryView key={monitoringMode ?? 'loading'} permissions={session?.permissions??[]}/>}
-          {activeView==='configuration'&&hasPermission('configuration.read')&&<ConfigurationView canCreateDraft={hasPermission('configuration.draft.create')}/>}
+          {activeView==='configurationTemplates'&&hasPermission('configuration.read')&&<ConfigurationTemplatesPage canManage={hasPermission('configuration.templates.manage')}/>}
+          {activeView==='configurationRun'&&hasPermission('configuration.read')&&<ConfigurationRunPage canCreatePlan={hasPermission('configuration.plan.create')}/>}
           {activeView==='alerts'&&hasPermission('dashboard.read')&&<Alerts events={data.events}/>}
           {activeView==='audit'&&hasPermission('audit.read')&&<AuditView/>}
           {activeView==='access'&&hasPermission('roles.manage')&&hasPermission('users.manage')&&<AccessControlView permissions={session?.permissions??[]} username={session?.username??''}/>}

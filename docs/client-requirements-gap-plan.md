@@ -21,6 +21,23 @@ This assessment is based on the provided client text and the code/docs in this
 repository, especially `PROJECT_STATUS.md`, `docs/product-future-scope.md`,
 `docs/real-world-deployment.md`, and `docs/ui-security-baseline.md`. “Partial”
 means some adjacent capability exists, not that the full requirement is met.
+For clarification questions to send to the client, see
+[`client-clarification-questions-draft.md`](client-clarification-questions-draft.md).
+
+## Client update received 2026-12-15
+
+The client reports that switch operating systems and firmware vary by vendor,
+the management IP will be `192.168.0.1`, switches support SNMP v1/v2/v3, MIB
+files have been shared, and ACLs are not configured by default. The client
+also confirms that switch configuration—not monitoring alone—is required.
+
+These are client-reported details and have not yet been validated against
+specific devices. `192.168.0.1` needs clarification (device, NMS, gateway, or
+proposed/default address); unique per-device management addresses, vendor and
+model inventory, OS/firmware matrix, interface counts, MIB-to-device mapping,
+exact SNMP variants/security settings, and the ACL/configuration scope remain
+open. “All features” is not a testable configuration scope until required
+parameters, supported models, write method, and acceptance criteria are listed.
 
 ## Status key
 
@@ -36,13 +53,13 @@ means some adjacent capability exists, not that the full requirement is met.
 
 | Client ref. | Current status | Evidence / gap | Changes or action needed |
 |---|---|---|---|
-| **1. OEM/established NMS; configure all switch parameters** | **Blocking eligibility; No** | NMS is a custom backend/UI. Inventory CRUD and monitoring exist; a draft-only VLAN/switchport CLI preview is now available for two documentation-backed profiles. No commands are sent to switches, and configuration backup/restore and full parameter management are absent. | First obtain written PRL approval for a custom solution, or propose a supported OEM/commercial NMS as primary. If approved, qualify model/firmware-specific adapters and add protected credentials, authorization, pre/post validation, execution evidence, rollback, and backup. “All configurable parameters” needs an agreed supported command/API scope. |
+| **1. OEM/established NMS; configure all switch parameters** | **Blocking eligibility; No** | NMS is a custom backend/UI. The client has confirmed that configuration as well as monitoring is required, but the vendor/model/OS/firmware matrix and exact parameter scope are still unknown. Inventory CRUD and monitoring exist; a draft-only VLAN/switchport CLI preview is available for two documentation-backed profiles. No commands are sent to switches, and configuration backup/restore and full parameter management are absent. | First obtain written PRL approval for a custom solution, or propose a supported OEM/commercial NMS as primary. If approved, qualify model/firmware-specific adapters and add protected credentials, authorization, pre/post validation, execution evidence, rollback, and backup. Convert “all features” into an agreed model-by-model command/API and acceptance scope. |
 | **2. RHEL compatibility and virtual hardware details** | **Unverified** | The documented deployment uses Docker Compose. No RHEL release certification, Podman compatibility statement, resource sizing benchmark, or validated PRL virtual-machine bill of materials is present. | Agree the exact RHEL version and container runtime with PRL. Build and qualify on that target. Benchmark representative device/interface counts and retention; then provide CPU, RAM, disk/IOPS, storage growth, NICs, and HA/backup requirements. Do not invent sizing before workload data exists. |
 | **3. Unified monitoring and post-audit system** | **Partial** | Dashboard, inventory, telemetry, and alarms are centralized. Metadata-only login/authentication and API activity are written to PostgreSQL and readable in the Audit Events UI and `GET /api/v1/audit`; actors are named local users. There are no field-level before/after records, retention controls, SIEM forwarding, or tamper protection. | Add field-level change records for administrative operations, SIEM export, retention/access controls, and tamper-evident or protected storage. Define a PRL audit event/retention policy and verify coverage against each operation. |
 | **4. Preconfigured policies, designated personnel, roles/privileges** | **Partial** | Named local accounts, custom roles, catalog-based permissions, and server-side authorization are implemented. The NMS does not yet provide policy templates/lifecycle, designated activation privileges, approval, or activation/deactivation history. | Add policy templates, activation/deactivation approval, effective-policy view, and audit history. Define who can create, approve, activate, and roll back policies. SSO/MFA and user/group synchronization remain separate identity-provider work. |
 | **5. Topology with traffic, performance, access terminals** | **Partial** | Basic LLDP topology is rendered and device health/performance is shown elsewhere. No evidence of traffic overlays, terminal/client discovery, end-to-end campus topology validation, or topology-based navigation for all requested data. | Normalize device/site/link identities; add campus/site hierarchy, edge status, per-link utilization and performance overlays, access-terminal/MAC/ARP/DHCP correlation where available, filters/search/drilldown, and stale-data indication. Agree what “access terminals” means and which device protocols/data sources expose them. |
 | **6. Highlight important devices/links; rates, bandwidth, link colors** | **Partial** | Basic topology and interface counters exist, but important-device/link annotations, configurable link colors, and reliable in/out bit-rate and capacity utilization are not complete. The status doc says utilization percentage is not exposed. | Add operator-managed criticality/pinning and link annotations; calculate bps and utilization from 64-bit counters, elapsed sample time, and interface speed with wrap/reset handling; provide configurable state/load color bands and legends. Validate vendor counter behavior. |
-| **7. All switches across four campuses / MLLN** | **Partial; scale unverified** | Telegraf targets are generated from monitored inventory for SNMPv1/v2c; current seed inventory is demo data. There is no subnet discovery, multi-campus scale result, or service-provider MLLN validation. | Confirm routed reachability and firewall/ACLs from the NMS to every campus management subnet over the MLLN. Add campus/site hierarchy, operator-approved discovery, topology boundaries, per-campus views, and scale/latency validation at the full device/interface count. Coordinate MLLN routing, MTU, latency, and availability with the provider. |
+| **7. All switches across four campuses / MLLN** | **Partial; scale unverified** | The client reports SNMP v1/v2/v3 support and has shared MIB files, but these have not been mapped and validated by vendor/model/firmware. The repository currently generates Telegraf targets for SNMPv1/v2c from monitored inventory; current seed inventory is demo data. There is no subnet discovery, multi-campus scale result, or service-provider MLLN validation. | Map and validate the supplied MIBs and protocol/security variants against each exact model and OS/firmware. Confirm routed reachability and network ACL/firewall rules across the MLLN, and clarify what `192.168.0.1` identifies. Add campus/site hierarchy, operator-approved discovery, topology boundaries, per-campus views, and scale/latency validation at the confirmed device/interface count. |
 | **8. System-wide VLAN configuration and monitoring** | **Partial (draft only)** | The UI can save VLAN-create and access/trunk membership command drafts for ATS and Routing Switch CLI V3.3.1 profiles. It does not apply them, monitor VLAN state, or provide a system-wide staged deployment. The Type 2 bundle is not yet mapped to a model/firmware profile. | Qualify exact syntax against hardware, then add secure device execution, prechecks, approval, per-device results, post-change verification, rollback, and VLAN inventory/monitoring. Confirm whether system-wide means a multi-device staged rollout and which models are covered. |
 | **9. Real-time alarm and notifications (topology, trap, syslog, script, email)** | **Partial** | Several polling-based alarm strategies and an active-alert view exist. Email/webhook delivery, SNMP trap reception, syslog ingestion, custom-script actions, and customizable email templates are not implemented. | Add event ingestion with authentication/rate limits, incident lifecycle (acknowledge/assign/suppress/resolve), severity mapping, deduplication, notification policies, delivery retries/status, templates, and safe action integrations. Ensure topology reflects active alarms and events can be correlated across devices. |
 | **10a. Task and long-term performance; four threshold levels** | **Partial** | Inventory-driven ICMP and SNMP identity/uptime/interface collection and several fixed alarm strategies exist. Generic CPU/memory OIDs are not in the current generated profile. Task/scheduled collection and configurable Critical/Major/Minor/Warning thresholds are not evidenced; current rules use fixed thresholds and the severity model is narrower. | Add configurable polling/diagnostic jobs, vendor CPU/memory profiles, retention and historical query controls, per-scope threshold policies, four-level severity mapping, sustained-duration/hysteresis, maintenance windows, stale-data handling, and operator-visible effective thresholds. |
@@ -69,9 +86,11 @@ means some adjacent capability exists, not that the full requirement is met.
    1 and 13, and obtain the answer in writing.
 2. If no exception is granted, stop treating NMS as the primary NMS and
    evaluate the switch OEM's NMS or an established supported commercial product.
-3. Identify the exact switch OEM, models, firmware versions, license/support
-   requirements, RHEL release, virtual environment, campus subnets, MLLN
-   topology, device/interface counts, and acceptance criteria.
+3. Identify the exact switch OEM, models, operating systems and firmware
+   versions, license/support requirements, RHEL release, virtual environment,
+   campus subnets, MLLN topology, device/interface counts, and acceptance
+   criteria. Confirm what `192.168.0.1` identifies and request unique
+   management addresses for the switches.
 4. Clarify ambiguous phrases: “all configurable parameters,” “access
    terminals,” “throttle new network connections,” and firmware “downloading.”
 5. Split monitoring requirements from configuration/automation requirements.
@@ -89,18 +108,20 @@ matrix until this gate passes.
 - Define identity, roles, audit retention/SIEM, secret handling, TLS, database
   roles, image supply chain, and security-assessment needs.
 - Validate management reachability across all campuses and MLLN paths.
-- Define vendor capability profiles and test SNMPv3/MIB coverage against each
-  model/firmware combination.
+- Define vendor capability profiles and test the client-reported SNMP
+  v1/v2/v3 support (including the exact v2 variant and v3 security settings)
+  and supplied MIB coverage against each model/OS/firmware combination.
 
 **Exit:** PRL accepts deployment architecture, resource bill of materials,
 security controls, and the support/upgrade model.
 
 ### Gate 2 — Monitoring foundation and campus pilot
 
-- Extend inventory-driven polling with protected credential profiles, SNMPv3,
-  operator-approved subnet discovery, and vendor/model polling profiles. The
-  current implementation generates SNMPv1/v2c targets from monitored
-  inventory, but has plaintext communities and no subnet discovery.
+- Extend inventory-driven polling with protected credential profiles,
+  client-required SNMP versions, operator-approved subnet discovery, and
+  vendor/model polling profiles. The current implementation generates
+  SNMPv1/v2c targets from monitored inventory, but has plaintext communities
+  and no subnet discovery.
 - Normalize device identity, site/campus, interfaces, VLANs, counters, alarms,
   and poll health.
 - Add per-user identity/RBAC and audit trail before operational use.

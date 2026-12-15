@@ -34,6 +34,8 @@ var permissionCatalog = []Permission{
 	{Code: "audit.read", Description: "Read audit events"},
 	{Code: "configuration.read", Description: "Read device identity and configuration drafts"},
 	{Code: "configuration.draft.create", Description: "Create configuration drafts"},
+	{Code: "configuration.templates.manage", Description: "Create, update, and delete switch configuration templates"},
+	{Code: "configuration.plan.create", Description: "Generate configuration run plans from approved templates"},
 	{Code: "users.manage", Description: "Create, update, and disable user accounts"},
 	{Code: "roles.manage", Description: "Create roles and assign application permissions"},
 }

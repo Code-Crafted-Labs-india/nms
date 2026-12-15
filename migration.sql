@@ -213,6 +213,25 @@ CREATE TABLE IF NOT EXISTS configuration_changes (
 CREATE INDEX IF NOT EXISTS idx_configuration_changes_created_at
     ON configuration_changes (created_at DESC);
 
+CREATE TABLE IF NOT EXISTS configuration_templates (
+    id BIGSERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    vendor TEXT NOT NULL,
+    model TEXT NOT NULL,
+    os_family TEXT NOT NULL,
+    os_version TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    commands TEXT[] NOT NULL,
+    created_by TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (name, model, os_version)
+);
+CREATE INDEX IF NOT EXISTS idx_configuration_templates_updated_at
+    ON configuration_templates (updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS network_topology (
     id SERIAL PRIMARY KEY,
     time TIMESTAMPTZ NOT NULL DEFAULT NOW(),

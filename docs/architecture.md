@@ -448,6 +448,8 @@ nms/
 │   └── discovery.go                     Discovery from observed SNMP interface rows
 ├── docs/
 │   ├── architecture.md                  Current architecture, graph, tree, code map
+│   ├── client-clarification-questions-draft.md
+│   │                                     Questions-only client email draft
 │   ├── client-requirements-gap-plan.md  PRL-specific compliance gaps and gates
 │   ├── client-response-and-delivery-estimate.md
 │   │                                     PRL-specific response draft and estimate

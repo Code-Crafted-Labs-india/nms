@@ -20,6 +20,10 @@ type fakeConfigurationQueries struct {
 	lastRowQuery string
 	lastRowArgs  []any
 	rowQueries   []string
+	execErr      error
+	affected     int64
+	lastExec     string
+	execArgs     []any
 }
 
 type fakeConfigurationRowResult struct {
@@ -44,6 +48,12 @@ func (f *fakeConfigurationQueries) QueryRow(_ context.Context, query string, arg
 	result := f.rowResults[0]
 	f.rowResults = f.rowResults[1:]
 	return fakeConfigurationRow(result)
+}
+
+func (f *fakeConfigurationQueries) Exec(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+	f.lastExec = query
+	f.execArgs = args
+	return pgconn.NewCommandTag(fmt.Sprintf("DELETE %d", f.affected)), f.execErr
 }
 
 type fakeConfigurationRow fakeConfigurationRowResult

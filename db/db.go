@@ -214,6 +214,39 @@ var schema = []tableSpec{
 			{name: "created_at", dataType: "TIMESTAMPTZ", allowNull: false},
 		},
 	},
+	{
+		name: "configuration_templates",
+		createDDL: `CREATE TABLE IF NOT EXISTS configuration_templates (
+			id BIGSERIAL PRIMARY KEY,
+			name TEXT NOT NULL,
+			vendor TEXT NOT NULL,
+			model TEXT NOT NULL,
+			os_family TEXT NOT NULL,
+			os_version TEXT NOT NULL,
+			profile TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			commands TEXT[] NOT NULL,
+			created_by TEXT NOT NULL,
+			updated_by TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE (name, model, os_version)
+		)`,
+		columns: []columnSpec{
+			{name: "name", dataType: "TEXT", allowNull: false},
+			{name: "vendor", dataType: "TEXT", allowNull: false},
+			{name: "model", dataType: "TEXT", allowNull: false},
+			{name: "os_family", dataType: "TEXT", allowNull: false},
+			{name: "os_version", dataType: "TEXT", allowNull: false},
+			{name: "profile", dataType: "TEXT", allowNull: false},
+			{name: "description", dataType: "TEXT", allowNull: false},
+			{name: "commands", dataType: "TEXT[]", allowNull: false},
+			{name: "created_by", dataType: "TEXT", allowNull: false},
+			{name: "updated_by", dataType: "TEXT", allowNull: false},
+			{name: "created_at", dataType: "TIMESTAMPTZ", allowNull: false},
+			{name: "updated_at", dataType: "TIMESTAMPTZ", allowNull: false},
+		},
+	},
 }
 
 // RunMigrations applies the selected idempotent schema repairs and catalog seed
@@ -313,6 +346,9 @@ func RunMigrations(ctx context.Context, database *DB, logger *slog.Logger) error
 	}
 	if _, err := database.Pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_configuration_changes_created_at ON configuration_changes (created_at DESC)`); err != nil {
 		return fmt.Errorf("configuration plan index creation failed: %w", err)
+	}
+	if _, err := database.Pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_configuration_templates_updated_at ON configuration_templates (updated_at DESC)`); err != nil {
+		return fmt.Errorf("configuration template index creation failed: %w", err)
 	}
 
 	logger.Info("[Schema Sync] Selected schema checks completed.")

@@ -18,6 +18,8 @@ The shorter operational workflow is in [`docs/running.md`](docs/running.md).
 The desired product capabilities and their proposed delivery sequence are in
 [`docs/product-future-scope.md`](docs/product-future-scope.md). Planned scope is
 not a statement that those features are implemented or committed for delivery.
+See the [rough project datasheet](docs/project-datasheet.md) for a concise
+current-capability and configuration-workflow summary.
 
 ## 🚀 Deployment & Operational Verification
 
@@ -31,8 +33,10 @@ must be adapted and security-reviewed before polling real equipment.
 
 PRL-specific requirements and response drafts are kept separate from the
 product roadmap: see [`docs/client-requirements-gap-plan.md`](docs/client-requirements-gap-plan.md)
-and [`docs/client-response-and-delivery-estimate.md`](docs/client-response-and-delivery-estimate.md)
-only when working on that client evaluation.
+and [`docs/client-response-and-delivery-estimate.md`](docs/client-response-and-delivery-estimate.md).
+The questions-only email is in
+[`docs/client-clarification-questions-draft.md`](docs/client-clarification-questions-draft.md).
+Consult these documents only when working on that client evaluation.
 
 ### Secure React command center
 
