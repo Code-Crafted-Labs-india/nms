@@ -350,7 +350,9 @@ This is a high-risk capability and must be qualified per exact switch model
 and firmware. “All configurable parameters” is not a testable promise until
 the customer and delivery team agree on a versioned parameter inventory and
 acceptance matrix. The existing NMS only saves VLAN and port-VLAN command
-drafts; it does not connect to or configure a switch.
+drafts plus reusable, user-authored template plans; it does not connect to or
+configure a switch. Template vendor and OS-family metadata are recorded but are
+not yet independently matched against inventory when a plan is created.
 
 - Maintain a capability matrix by vendor, model, firmware, protocol, and
   configuration domain. Mark every parameter as supported, unsupported, or

@@ -11,7 +11,8 @@
 
 NMS is a web-based network operations platform for maintaining switch
 inventory, viewing network health and topology, reviewing alarms, and preparing
-vendor/model/OS-specific switch configuration plans.
+switch configuration plans from reusable templates with vendor/model/OS
+metadata.
 
 The intended operators are network and NOC teams. The current repository is a
 custom-developed prototype/demo and is not an OEM-certified or established
@@ -33,6 +34,16 @@ configuration as well as monitoring.
 This stack description reflects the repository, not a claim that the system
 has been certified or sized for a particular customer environment.
 
+## Progress check (2026-12-15)
+
+- The configuration template service supports create, list, update, and delete
+  operations, with permission checks and audit events.
+- A separate run-planning workflow stores attributed draft plans. Templates can
+  use named per-run variables; the API rejects missing, extra, or unsafe values.
+- Backend tests pass, all five configuration UI tests pass, and the UI
+  production build succeeds. These checks validate software behavior only;
+  they do not qualify commands on customer switches.
+
 ## Operator configuration workflow
 
 The first template-driven configuration slice separates reusable command
@@ -40,13 +51,18 @@ authoring from target selection:
 
 1. **Configuration Templates page:** Authorized users maintain a library with
    a name, vendor, exact model, OS family/version, profile key, notes, and
-   vendor-reviewed command lines.
+    command lines. Commands may contain up to 20 unique named placeholders
+    (for example, `{{VLAN_ID}}`) for values supplied when preparing a plan.
 2. **Run Configuration page:** An operator selects a template and an inventory
-   device. The device must match the template's exact model and the latest
-   firmware version reported in its SNMP system description.
+    device with a fresh SNMP identity. The API checks the model
+    case-insensitively and requires an exact match for the firmware version
+    extracted from the system description. Vendor and OS-family values are
+    recorded as template metadata but are not independently checked against
+    inventory.
 3. **Run plan:** NMS saves the selected commands as an attributed,
    audit-recorded draft plan for review. The command list and target are shown
-   in the plan queue.
+    in the plan queue. The API validates supplied variable values and rejects
+    missing or undeclared variables.
 
 ### Execution boundary
 
@@ -83,16 +99,18 @@ management addressing remain to be confirmed.
 The current collector configuration supports SNMP v1/v2c. SNMPv3 support and
 vendor-specific MIB profiles still require implementation and device-lab
 validation. Existing command generation is limited to previously documented
-profiles; the new template catalog stores custom command sets and matches a
-target by inventory model and fresh reported firmware version. A match does
-not certify that the commands are correct or safe for that device.
+profiles. The template catalog stores custom command sets and records vendor,
+model, OS family, and version; plan creation currently matches only inventory
+model and fresh reported firmware version. A match does not certify that the
+commands are correct or safe for that device.
 
 ## Current capability snapshot
 
 **Available in the project:** device inventory, dashboard, health and interface
 telemetry, alarms, basic LLDP topology, local accounts/RBAC, audit-event view,
 OS identity detection for a limited set of command references, reusable
-configuration templates, and draft run-plan history.
+configuration templates, per-run variable validation, and draft run-plan
+history.
 
 **Not yet available:** live switch configuration execution, multi-vendor
 qualification, protected device credential storage, command approval and
@@ -128,11 +146,12 @@ support.
 
 ## Suggested next milestone
 
-Populate and review templates for the client's confirmed switch matrix, then
-validate device matching and plan audit history against a lab or simulator.
-After the client approves the configuration domains and execution controls,
-design live execution as a separate phase with vendor-specific adapters and
-explicit safety gates.
+First complete template/device matching to validate vendor and OS-family
+metadata as well as model and firmware. Then populate and review templates for
+the client's confirmed switch matrix and validate plan audit history against a
+lab or simulator. After the client approves the configuration domains and
+execution controls, design live execution as a separate phase with
+vendor-specific adapters and explicit safety gates.
 
 For the detailed customer-specific gap assessment and open questions, see
 [`client-requirements-gap-plan.md`](client-requirements-gap-plan.md) and

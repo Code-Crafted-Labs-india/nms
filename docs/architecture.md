@@ -39,11 +39,11 @@ flowchart LR
   P[Go ICMP worker]
   DB[(TimescaleDB / PostgreSQL)]
   W[Go workers<br/>discovery, topology, alarms]
-  API[Go REST API<br/>inventory, dashboard, audit, drafts]
+  API[Go REST API<br/>inventory, dashboard, audit, templates, drafts]
   UI[React operator UI]
   NG[Nginx API proxy]
   GF[Grafana engineering dashboards]
-  DRAFT[Configuration draft queue<br/>VLAN and port VLAN only]
+  DRAFT[Configuration templates and draft plans<br/>no device execution]
 
   DEV -->|inventory-generated polling| T
   DEV -->|reachability checks| P
@@ -253,8 +253,9 @@ The dashboard renders inventory and discovered endpoints in role lanes and
 supports search by hostname, address, or location plus role and health filters.
 The graph uses a scrollable SVG canvas so larger inventories do not collapse
 into one fixed-size ring. VLAN membership is not present in the topology payload:
-VLAN and switchport operations currently exist only as saved command drafts, so
-the UI labels VLAN overlays unavailable instead of fabricating membership.
+VLAN and switchport operations, including plans generated from reusable
+templates, are saved as command drafts only. They do not update device state,
+so the UI labels VLAN overlays unavailable instead of fabricating membership.
 
 ## 5. Database model and data ownership
 
@@ -274,6 +275,8 @@ may create/extend output tables depending on its version and metric fields.
 | `network_topology` | Current LLDP edge list | Topology worker writes; dashboard API reads |
 | `network_events` (hypertable) | Alarm instances with event type, severity, resolved state and timestamp | Alarm strategies insert/auto-resolve; operator API can manually resolve |
 | `audit_events` | Request metadata for authentication and protected API activity | Session/auth middleware and `AuditActivity`; bounded read API |
+| `configuration_templates` | Reusable vendor/model/OS metadata and command sets | Template API writes; run-plan API reads; no device secrets are stored |
+| `configuration_changes` | Saved configuration command plans, status-constrained to `draft` | Legacy VLAN/switchport and template plan APIs write; plan history API reads; not a device config archive |
 
 Database notes for implementation:
 
@@ -357,6 +360,10 @@ Routes are registered in [`../main.go`](../main.go); handlers are in
 | `GET /api/v1/configuration/devices` | Session | Current SNMP identity evidence and detected OS/profile eligibility for each monitored device |
 | `GET /api/v1/configuration/plans` | Session | Newest-first list of the latest 100 saved CLI drafts |
 | `POST /api/v1/configuration/plans` | Session + CSRF | Validate and save a VLAN or switchport command preview; never contacts a device |
+| `GET /api/v1/configuration/templates` | Session (`configuration.read`) | List reusable command templates |
+| `POST /api/v1/configuration/templates` | Session + CSRF (`configuration.templates.manage`) | Create a validated template |
+| `PUT/DELETE /api/v1/configuration/templates/{id}` | Session + CSRF (`configuration.templates.manage`) | Update or delete a template |
+| `POST /api/v1/configuration/templates/{id}/plans` | Session + CSRF (`configuration.plan.create`) | Validate a selected device and per-run variables, then save an attributed draft; never contacts a device |
 | `GET /api/v1/permissions` | Session (`roles.manage`) | Fixed application permission catalog |
 | `GET/POST /api/v1/roles`, `PUT/DELETE /api/v1/roles/{id}` | Session (`roles.manage`); CSRF for writes | List and manage custom roles; the built-in admin role is protected |
 | `GET/POST /api/v1/users`, `PUT /api/v1/users/{id}` | Session (`users.manage`); CSRF for writes | List and manage accounts; role assignment additionally requires `roles.manage` |
@@ -386,25 +393,34 @@ main dashboard data is refreshed every 15 seconds. Nginx serves the built UI
 and proxies `/api/` to the middleware. Grafana is separate and is not used by
 the React application for its data.
 
-The Switch Configuration view saves draft plans for VLAN creation and
-access/trunk port membership. Telegraf collects `sysDescr` and `sysObjectID`
-with each identity poll. The configuration-device endpoint uses a system
-description no older than 15 minutes to identify ATS and Routing Switch
-profiles. ATS profile IDs include the reported release (for example,
-`ats-cli@<version>`); Routing Switch commands are enabled only for version
-3.3.1. The Type 3 ATS-3900-24P6X profile is enabled only for AOS 3.3.1.1 and
-uses the documented `config`, `vlan-view`, and `switchport` command syntax.
-Unknown, stale, or unqualified versions cannot create a draft, and the POST
-handler rechecks the current device identity instead of trusting the profile
-sent by the browser. The supplied private MIB has a version scalar under its
-enterprise tree, but its `operate` parent declaration is commented out and it
-does not identify the ATS-3900 product; NMS therefore does not poll that
-unverified OID. Other Type 3 models and firmware still need qualification.
-These profiles generate reviewable CLI text
-only. No SSH connection, device write credential, apply operation, backup, or
-rollback is implemented. The `configuration_changes` table is an operational
-draft queue, not a device configuration archive or a complete change-control
-ledger.
+The configuration UI has separate Template Library and Run Configuration
+pages. Authorized users can maintain reusable templates with vendor, model,
+OS-family/version metadata, profile, notes, and command lines; command lines
+may contain up to 20 unique `{{NAME}}` variables. Per-run values are restricted
+to a narrow character allowlist. The template plan API requires a fresh SNMP
+identity, checks the model case-insensitively and the extracted firmware
+version exactly, then saves the rendered commands in `configuration_changes`
+as a draft. It does not independently verify template vendor or OS family
+against the device. Template management requires
+`configuration.templates.manage`; plan creation requires
+`configuration.plan.create`.
+
+The legacy configuration-plan endpoint also retains VLAN and switchport
+command preview generation for documented profiles. Telegraf collects
+`sysDescr` and `sysObjectID` with each identity poll; the legacy
+configuration-device endpoint uses a system description no older than 15
+minutes to identify ATS and Routing Switch profiles. ATS profile IDs include
+the reported release (for example, `ats-cli@<version>`); Routing Switch
+commands are enabled only for version 3.3.1. The Type 3 ATS-3900-24P6X profile
+is enabled only for AOS 3.3.1.1 and uses the documented `config`, `vlan-view`,
+and `switchport` command syntax. The supplied private MIB has a version scalar
+under its enterprise tree, but its `operate` parent declaration is commented
+out and it does not identify the ATS-3900 product; NMS therefore does not poll
+that unverified OID. Other Type 3 models and firmware still need qualification.
+All generated plans are review artifacts only. No SSH connection, device write
+credential, apply operation, backup, or rollback is implemented. The
+`configuration_changes` table is a draft queue, not a device configuration
+archive or a complete change-control ledger.
 
 To trace a user-visible field end-to-end, follow this chain:
 
@@ -582,9 +598,9 @@ port VLAN command previews only; no command is sent to a switch.
 - Automatic canonical interface inventory population and normalization of the
   raw Telegraf IF-MIB rows used by the two interface-state strategies.
 - The full client alarm list, traps, syslog, email/SMS/webhook delivery, or
-  configuration changes pushed to routers/switches. The current configuration
-  page only validates and stores VLAN/switchport command drafts for the
-  documentation-backed profiles listed above.
+  configuration changes pushed to routers/switches. The template and legacy
+  configuration endpoints only validate and store draft commands; they do not
+  validate vendor syntax against hardware or apply changes.
 - Per-user identity, SSO, granular roles, audit retention controls, or a
   tamper-evident audit store.
 - A tested scale envelope, HA deployment, backup/restore procedure, retention
