@@ -1,6 +1,6 @@
 # 📑 PROJECT_STATUS.md
 
-> Last updated: 2026-10-12. Scope source: [`docs/product-future-scope.md`](docs/product-future-scope.md)
+> Last updated: 2026-11-14. Scope source: [`docs/product-future-scope.md`](docs/product-future-scope.md)
 >
 > Architecture documentation: [`docs/architecture.md`](docs/architecture.md) is
 > the code-aligned description of current runtime behavior and is the place to
@@ -116,8 +116,7 @@ Based on [`docs/product-future-scope.md`](docs/product-future-scope.md):
 | Device overview tab | P0 | ✅ Done | `GET /api/v1/devices/{id}` — identity, reachability, CPU/mem, alarm count. |
 | Device interfaces tab | P0 | ✅ Done | Returns per-interface oper/admin/speed/rx/tx/errors/optical in device detail response. |
 | Device events/alarms tab | P0 | ✅ Done | Returns last 50 alarms (resolved + open) per device. Manual resolve via `POST /api/v1/alarms/{id}/resolve`. |
-| Local authentication and RBAC | P0 | ✅ Implemented baseline | One-time CLI bootstrap creates the first admin. Named users, custom roles from the fixed permission catalog, Argon2id hashes, JWT cookies, CSRF, per-request DB session validation, and one active session per user are implemented. Organizational SSO/MFA remains future scope. |
-| Audit trail for device administration | P0 | 🟡 Partial | Metadata-only login/authentication and API activity events are stored in `audit_events`; authenticated operators can read paginated events at `GET /api/v1/audit`, attributed to named local users. Field-level before/after diffs, SIEM forwarding, retention controls, and tamper protection remain pending. |
+| Audit trail for device administration | P0 | 🟡 Partial | Metadata-only login/authentication and API activity events are stored in `audit_events`; authenticated operators can read paginated events at `GET /api/v1/audit`. Shared bootstrap authentication means events identify only `bootstrap-admin`, not a person. Field-level before/after diffs, SIEM forwarding, retention controls, and tamper protection remain pending. |
 | Canonical device/interface telemetry normalization | P0 | 🟡 Partial | Telegraf → TimescaleDB raw. Go discovery normalizes devices. Interface join in alarm queries exists but not fully canonical. |
 | Inventory-driven ICMP and SNMP polling | P0 | 🟡 Partial | ICMP sweeps are inventory-driven (`ping` pkg). Telegraf targets for SNMPv1/v2c are generated from monitored inventory and reloaded by its config watcher. Protected credentials, SNMPv3, generated-config validation/rollback, and vendor CPU/memory profiles are not implemented. |
 | Stateful alarm schema with fingerprints, transitions, auto-recovery | P0 | 🟡 Partial | `resolved`/`resolved_at` lifecycle and recovery paths exist. Only CPU/memory use a threshold clear margin. Deterministic fingerprints are not enforced; deduplication uses read-before-write. Fresh-schema alarm row IDs also need reconciliation. |
@@ -150,7 +149,7 @@ Based on [`docs/product-future-scope.md`](docs/product-future-scope.md):
 
 | Scope Item | Priority | Status | Notes |
 |---|---|---|---|
-| Topology enhancements (force-directed, minimap, filters) | P1 | 🔴 Not started | Basic SVG topology exists; no layout modes or filters. |
+| Topology enhancements (large estate navigation, VLAN views) | P1 | 🟡 Partial | Role lanes, device/address/location search, role/status filters, and a scrollable canvas support larger inventories; VLAN membership telemetry, site/VLAN filters, force layout, and minimap remain unimplemented. |
 | Discovery rules and dynamic groups | P2 | 🔴 Not started | |
 | Reports and SLA views | P2 | 🔴 Not started | |
 | Port security violation alert (#14) | P2 | 🔴 Not started | |
@@ -230,9 +229,10 @@ duplicates.
 
 ---
 
-## 9. Future work
+## 9. Scope boundary
 
-The full intended product scope and sequencing belong in
-[`docs/product-future-scope.md`](docs/product-future-scope.md). This status file
-records implementation state and known constraints; planned items there are
-not delivered capabilities.
+Only the pasted PRL specification clauses 1–13 define active requirements.
+Items outside those clauses are out of scope unless PRL approves them in
+writing. See [docs/product-future-scope.md](docs/product-future-scope.md) for
+the current scope statement and [docs/client-requirements-gap-plan.md](docs/client-requirements-gap-plan.md)
+for the compliance matrix.

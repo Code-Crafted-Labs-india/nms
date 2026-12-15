@@ -70,7 +70,7 @@ parameters, supported models, write method, and acceptance criteria are listed.
 | **10f. Configuration-change and firmware history** | **No** | No config change workflow, firmware deployment, or firmware history exists. | Add change records linked to approvals, config diffs, execution results, firmware version before/after, and rollback result. Build change windows and maintenance protections. Firmware actions require a model/image compatibility and signed image validation process. |
 | **10g. In-depth inventory-planning reports** | **No** | No report builder or scheduled inventory/capacity reports were found. | Define required reports and filters with PRL; add CSV/PDF/export, scheduled delivery, access control, historical inventory, and capacity trends. Audit exports. |
 | **10h. Single/multiple device firmware downloads** | **No** | Firmware repository, compatibility validation, image distribution, and upgrade orchestration are absent. | Confirm whether “downloading” means retrieving firmware images or upgrading devices. Add approved image catalog, checksums/signatures, compatibility gates, bandwidth/concurrency controls, staged rollout, progress, failure recovery, and maintenance-window approvals. This is high-risk device automation and should be separately accepted. |
-| **10i. Port-level analysis** | **Partial** | Interface status, counters, errors, and some detail are present. Derived utilization graphs, error-rate analysis, VLAN/peer/duplex detail and complete per-port workflows remain incomplete. | Finish canonical interface model and per-port time-series; derive utilization and counter rates; add CRC/errors/discards/flaps, duplex/speed, peer/VLAN, filters, comparisons, thresholds, and export. |
+| **10i. Port-level analysis** | **Partial** | Interface status, counters, errors, and device-detail live receive/transmit rates and utilization meters are present. Historical utilization graphs, error-rate analysis, VLAN/peer/duplex detail and complete per-port workflows remain incomplete. | Finish canonical interface model and per-port time-series; add historical utilization and error-rate views, CRC/errors/discards/flaps, duplex/speed, peer/VLAN, filters, comparisons, thresholds, and export. |
 | **11a. Unified management of switches** | **Partial** | Central monitoring and inventory exist, but only limited supported-model catalog behavior is implemented; no uniform switch configuration plane exists. | Establish vendor/model/firmware capability profiles. Unify inventory, credentials, telemetry, config, change control, and outcomes behind a capability-based adapter model. Maintain explicit unsupported-feature reporting. |
 | **11b. Security policy configuration and event analysis** | **No** | No switch security-policy deployment or security-event analytics are implemented. | Define policy scope (ACL, port security, 802.1X, DHCP snooping, DAI, etc.), event sources, roles, workflow, and audit requirements. Implement only against vendor-supported interfaces with approval/rollback. Integrate traps/syslog and SIEM. |
 | **12a. Customizable reports** | **No** | Fixed dashboards are present; report authoring/scheduling is not. | Build a controlled report catalog and configurable filters/columns/time ranges, exports, schedules, access controls, and audit. Avoid arbitrary client-supplied SQL. |
@@ -185,3 +185,37 @@ audit trail, rollback, and device-matrix evidence; PRL accepts each capability.
 6. Required configuration domains, approval/rollback rules, firmware
    sourcing/validation, and change windows.
 7. Formal acceptance thresholds and procurement decision for custom software.
+
+## Progress and timeline checkpoint — 2026-11-14
+
+- **Requirements transcription:** all numbered clauses and subclauses in the
+  supplied text are represented in the gap matrix. A source transcription was
+  added; clause 13's final sentence remains incomplete in the supplied source.
+- **Compliance assessment:** initial code/document review and candidate
+  evaluation baseline are recorded. No clause is promoted to “Yes”; hardware,
+  vendor support, procurement eligibility, scale, and device-lab evidence are
+  still missing.
+- **Commercial candidate:** OpManager Enterprise with NCM and NetFlow Analyzer
+  is a candidate for qualification, not an approved selection. A live read-only
+  inventory integration has been started on the
+  `feat/commercial-nms-adoption` branch; it is not merged and remains subject
+  to a credentialed lab check. On 2026-11-14, `go test ./...` passed in Ubuntu
+  with `CGO_ENABLED=0`, and the UI production build passed with Bun. The
+  OpManager client tests use a mocked API. No lab credentials are configured,
+  so validation against a live OpManager instance remains pending.
+- **Next sequence:** (1) recover the complete clause 13 source and get PRL's
+  eligibility decision; (2) obtain the switch/firmware and RHEL inventory;
+  (3) confirm vendor compatibility, add-on licensing, and support in writing;
+  (4) test the integration and run a product proof of concept; (5) update
+  compliance statuses only from recorded evidence.
+- **Schedule:** the existing indicative ranges remain 2–4 weeks for the
+  eligibility/scope gate, 4–6 weeks for device/platform discovery, and 4–12
+  weeks for commercial selection/procurement (partly overlapping). From
+  kickoff, the commercial deployment and multi-campus acceptance range remains
+  8–12 months, subject to procurement, lab access, PRL inputs, and confirmed
+  scope. These are estimates, not commitments; rebaseline after Gate 0 and
+  discovery.
+- **Branch discipline:** each new capability starts on a `feat/...` branch.
+  Do not merge a branch until its implementation is complete, relevant tests
+  pass, and the user has reviewed the result. Before each merge, remind the
+  user to test and merge the finished branch.
