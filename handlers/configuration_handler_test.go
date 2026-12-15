@@ -144,7 +144,7 @@ func TestConfigurationPlansGetDatabaseOutcomes(t *testing.T) {
 	planRow := []any{
 		int64(21), 7, "ats-edge", "ats3900-aos@3.3.1.1", "create_vlan",
 		json.RawMessage(`{"vlan_id":10}`), []string{"config", "vlan-view 10", "quit"},
-		"draft", "operator", "2026-10-15T12:00:00Z",
+		"draft", "operator", "2026-10-15T12:00:00Z", nil, nil, "",
 	}
 	tests := []struct {
 		name     string

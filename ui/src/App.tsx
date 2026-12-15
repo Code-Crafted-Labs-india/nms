@@ -890,7 +890,7 @@ export default function App() {
           {activeView==='topology'&&hasPermission('dashboard.read')&&<TopologyMap data={data}/>}
           {activeView==='inventory'&&hasPermission('inventory.read')&&<InventoryView key={monitoringMode ?? 'loading'} permissions={session?.permissions??[]}/>}
           {activeView==='configurationTemplates'&&hasPermission('configuration.read')&&<ConfigurationTemplatesPage canManage={hasPermission('configuration.templates.manage')}/>}
-          {activeView==='configurationRun'&&hasPermission('configuration.read')&&<ConfigurationRunPage canCreatePlan={hasPermission('configuration.plan.create')}/>}
+          {activeView==='configurationRun'&&hasPermission('configuration.read')&&<ConfigurationRunPage canCreatePlan={hasPermission('configuration.plan.create')} canExecutePlan={hasPermission('configuration.execute')}/>}
           {activeView==='alerts'&&hasPermission('dashboard.read')&&<Alerts events={data.events}/>}
           {activeView==='audit'&&hasPermission('audit.read')&&<AuditView/>}
           {activeView==='access'&&hasPermission('roles.manage')&&hasPermission('users.manage')&&<AccessControlView permissions={session?.permissions??[]} username={session?.username??''}/>}

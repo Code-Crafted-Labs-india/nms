@@ -36,6 +36,7 @@ var permissionCatalog = []Permission{
 	{Code: "configuration.draft.create", Description: "Create configuration drafts"},
 	{Code: "configuration.templates.manage", Description: "Create, update, and delete switch configuration templates"},
 	{Code: "configuration.plan.create", Description: "Generate configuration run plans from approved templates"},
+	{Code: "configuration.execute", Description: "Execute a qualified and confirmed switch configuration plan"},
 	{Code: "users.manage", Description: "Create, update, and disable user accounts"},
 	{Code: "roles.manage", Description: "Create roles and assign application permissions"},
 }

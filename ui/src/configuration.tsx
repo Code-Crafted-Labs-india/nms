@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { AlertTriangle, FileCode2, Pencil, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { AlertTriangle, FileCode2, Pencil, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
 import {
   ApiError, dashboardApi,
   type ConfigurationDevice, type ConfigurationPlan, type ConfigurationTemplate,
@@ -26,6 +26,26 @@ function displayTime(value: string) {
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof ApiError || error instanceof Error ? error.message : fallback
+}
+
+function isExecutableVlanPlan(plan: ConfigurationPlan) {
+  if (plan.profile !== 'cisco-c9200l-iosxe@17.12.4' ||
+      !['create_vlan', 'template_run'].includes(plan.operation) ||
+      plan.commands.length !== 4) return false
+  const vlanID = Number(plan.commands[1].slice(5))
+  return plan.commands[0] === 'configure terminal'
+    && /^vlan \d{1,4}$/.test(plan.commands[1])
+    && vlanID >= 2 && vlanID <= 4094
+    && /^name [A-Za-z0-9_.-]{1,32}$/.test(plan.commands[2])
+    && plan.commands[3] === 'end'
+}
+
+function planStatusClass(status: ConfigurationPlan['status']) {
+  if (status === 'verified') return 'border-emerald-400/25 bg-emerald-400/5 text-emerald-200'
+  if (status === 'rollback_failed' || status === 'failed') return 'border-rose-400/25 bg-rose-400/5 text-rose-200'
+  if (status === 'rolled_back') return 'border-amber-400/25 bg-amber-400/5 text-amber-200'
+  if (status === 'running') return 'border-sky-400/25 bg-sky-400/5 text-sky-200'
+  return 'border-white/10 bg-white/[.025] text-slate-400'
 }
 
 export function ConfigurationTemplatesPage({ canManage }: { canManage: boolean }) {
@@ -183,7 +203,7 @@ export function ConfigurationTemplatesPage({ canManage }: { canManage: boolean }
   </div>
 }
 
-export function ConfigurationRunPage({ canCreatePlan }: { canCreatePlan: boolean }) {
+export function ConfigurationRunPage({ canCreatePlan, canExecutePlan }: { canCreatePlan: boolean; canExecutePlan: boolean }) {
   const [templates, setTemplates] = useState<ConfigurationTemplate[]>([])
   const [devices, setDevices] = useState<ConfigurationDevice[]>([])
   const [plans, setPlans] = useState<ConfigurationPlan[]>([])
@@ -195,6 +215,8 @@ export function ConfigurationRunPage({ canCreatePlan }: { canCreatePlan: boolean
   const [notice, setNotice] = useState('')
   const [savedCommands, setSavedCommands] = useState<string[]>([])
   const [variableValues, setVariableValues] = useState<Record<string, string>>({})
+  const [confirmingPlanID, setConfirmingPlanID] = useState<number|null>(null)
+  const [confirmationHostname, setConfirmationHostname] = useState('')
 
   const refresh = useCallback(async () => {
     try {
@@ -251,10 +273,32 @@ export function ConfigurationRunPage({ canCreatePlan }: { canCreatePlan: boolean
     }
   }
 
+  async function executePlan(plan: ConfigurationPlan) {
+    if (confirmationHostname !== plan.hostname) {
+      setError('Type the target hostname exactly to confirm this live change.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await dashboardApi.executeConfigurationPlan(plan.id, confirmationHostname, plan.operation)
+      setNotice(result.message)
+      setConfirmingPlanID(null)
+      setConfirmationHostname('')
+      await refresh()
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Configuration execution failed. Check the device and plan status before retrying.'))
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <div className="space-y-4">
     <div className="flex items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-400/[.055] p-4">
       <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-300"/>
-      <div><p className="text-sm font-semibold text-amber-200">Execution is not connected</p><p className="mt-1 text-xs leading-5 text-slate-400">This page selects a matching device and saves an auditable run plan. Commands are not sent to switches. Live execution needs an approved transport, protected device credentials, a lab-validated vendor adapter, and explicit change controls.</p></div>
+      <div><p className="text-sm font-semibold text-amber-200">Live execution · restricted strategy</p><p className="mt-1 text-xs leading-5 text-slate-400">Only Cisco Catalyst 9200L · IOS XE 17.12.4 VLAN-create plans are executable. The API checks identity, confirms the VLAN is absent, applies it, verifies it, saves startup configuration, and attempts a compensating rollback on failure. Other templates remain drafts. Ensure out-of-band access before testing on hardware.</p></div>
     </div>
 
     <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]">
@@ -286,10 +330,23 @@ export function ConfigurationRunPage({ canCreatePlan }: { canCreatePlan: boolean
         {loading ? <p className="p-6 text-sm text-slate-500">Loading run center…</p>
           : plans.length ? <div className="max-h-[740px] divide-y divide-white/[.06] overflow-y-auto">
             {plans.map(plan=><article key={plan.id} className="p-4">
-              <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-slate-200">{plan.hostname}</strong><span className="rounded-full border border-amber-400/20 bg-amber-400/5 px-2 py-0.5 text-[10px] text-amber-200">DRAFT · NOT APPLIED</span></div>
+              <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-slate-200">{plan.hostname}</strong><span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase ${planStatusClass(plan.status)}`}>{plan.status.replace('_',' ')}</span></div>
               <p className="mt-1 text-xs text-slate-500">{plan.operation==='template_run'?'Template run plan':plan.operation==='create_vlan'?'Create VLAN':plan.operation==='configure_port'?'Configure port':'Configuration plan'} · {plan.profile} · {displayTime(plan.created_at)}</p>
               <pre className="mt-3 max-h-44 overflow-auto rounded-lg bg-black/25 p-3 text-[11px] leading-5 text-slate-300">{plan.commands.join('\n')}</pre>
               <p className="mt-2 text-[10px] text-slate-600">Plan #{plan.id} · by {plan.created_by}</p>
+              {plan.execution_error&&<p role="alert" className="mt-2 text-xs text-rose-300">{plan.execution_error}</p>}
+              {plan.status==='verified'&&<p className="mt-2 text-xs text-emerald-300">Device state verified and startup configuration saved.</p>}
+              {plan.status==='rolled_back'&&<p className="mt-2 text-xs text-amber-300">The device rejected verification; compensating VLAN removal completed.</p>}
+              {plan.status==='rollback_failed'&&<p role="alert" className="mt-2 text-xs font-semibold text-rose-300">URGENT: automatic rollback could not be verified. Inspect the switch using console/out-of-band access.</p>}
+              {canExecutePlan&&plan.status==='draft'&&isExecutableVlanPlan(plan)&&(
+                confirmingPlanID===plan.id
+                  ? <div className="mt-3 space-y-2 rounded-lg border border-rose-400/25 bg-rose-400/[.04] p-3">
+                      <p className="text-xs text-rose-200">This writes VLAN {plan.commands[1].slice(5)} to {plan.hostname} and saves startup configuration. Type the hostname to confirm.</p>
+                      <label className={labelClass}>Confirm target hostname<input className={fieldClass} value={confirmationHostname} onChange={event=>setConfirmationHostname(event.target.value)} autoComplete="off"/></label>
+                      <div className="flex flex-wrap gap-2"><button type="button" disabled={busy||confirmationHostname!==plan.hostname} onClick={()=>void executePlan(plan)} className="inline-flex items-center gap-2 rounded-lg bg-rose-400 px-3 py-2 text-xs font-bold text-rose-950 disabled:opacity-50">{busy?<RefreshCw size={13} className="animate-spin"/>:<Play size={13}/>} Apply change</button><button type="button" disabled={busy} onClick={()=>{setConfirmingPlanID(null);setConfirmationHostname('')}} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300">Cancel</button></div>
+                    </div>
+                  : <button type="button" disabled={busy} onClick={()=>{setConfirmingPlanID(plan.id);setConfirmationHostname('');setError('')}} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-rose-400/30 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-400/10 disabled:opacity-50"><Play size={13}/>Review and apply</button>
+              )}
             </article>)}
           </div> : <div className="p-8 text-center"><p className="text-sm text-slate-400">No plans have been generated</p><p className="mt-1 text-xs text-slate-600">Saved run plans appear here for review.</p></div>}
       </section>

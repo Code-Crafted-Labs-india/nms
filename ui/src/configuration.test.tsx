@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dashboardApi } from './api'
-import type { ConfigurationDevice, ConfigurationTemplate, ConfigurationTemplatePlanResponse } from './api'
+import type { ConfigurationDevice, ConfigurationPlan, ConfigurationTemplate, ConfigurationTemplatePlanResponse } from './api'
 import { ConfigurationRunPage, ConfigurationTemplatesPage } from './configuration'
 
 const template: ConfigurationTemplate = {
@@ -28,6 +28,14 @@ const runPlan: ConfigurationTemplatePlanResponse = {
   id: 44, hostname: 'edge-01', template: template.name, profile: template.profile,
   commands: template.commands, status: 'draft',
   message: 'Run plan saved. No commands were sent to the device.',
+}
+
+const executablePlan: ConfigurationPlan = {
+  id: 45, device_id: 7, hostname: 'edge-01', profile: 'cisco-c9200l-iosxe@17.12.4',
+  operation: 'template_run', parameters: { vlan_id: 120, vlan_name: 'staff' },
+  commands: ['configure terminal', 'vlan 120', 'name staff', 'end'], status: 'draft',
+  created_by: 'operator', created_at: '2026-12-15T10:00:00Z',
+  execution_started_at: null, execution_completed_at: null, execution_error: '',
 }
 
 function mockRunCenter(devices = [matchingDevice]) {
@@ -78,12 +86,12 @@ describe('configuration template workflow', () => {
     })
   })
 
-  it('only enables planning for a matching device and does not imply execution', async () => {
-    render(<ConfigurationRunPage canCreatePlan/>)
+  it('only enables planning for a matching device and displays the supported execution scope', async () => {
+    render(<ConfigurationRunPage canCreatePlan canExecutePlan={false}/>)
 
     const createButton = await screen.findByRole('button', { name: /Create run plan · not sent/i })
     expect(createButton).toBeEnabled()
-    expect(screen.getByText(/Execution is not connected/)).toBeInTheDocument()
+    expect(screen.getByText(/Live execution · restricted strategy/)).toBeInTheDocument()
 
     fireEvent.click(createButton)
 
@@ -101,7 +109,7 @@ describe('configuration template workflow', () => {
       ...runPlan,
       commands: ['interface GigabitEthernet1/0/1', 'switchport access vlan 10'],
     })
-    render(<ConfigurationRunPage canCreatePlan/>)
+    render(<ConfigurationRunPage canExecutePlan canCreatePlan/>)
 
     const createButton = await screen.findByRole('button', { name: /Create run plan · not sent/i })
     expect(createButton).toBeDisabled()
@@ -122,10 +130,31 @@ describe('configuration template workflow', () => {
     vi.mocked(dashboardApi.configurationDevices).mockResolvedValue({
       devices: [{ ...matchingDevice, deviceType: 'Different-Model' }],
     })
-    render(<ConfigurationRunPage canCreatePlan/>)
+    render(<ConfigurationRunPage canCreatePlan canExecutePlan={false}/>)
 
     expect(await screen.findByText(/No inventory device currently matches this exact model and firmware/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Create run plan · not sent/i })).toBeDisabled()
     await waitFor(() => expect(dashboardApi.createConfigurationTemplatePlan).not.toHaveBeenCalled())
+  })
+
+  it('requires typed target confirmation before executing a qualified VLAN plan', async () => {
+    vi.mocked(dashboardApi.configurationPlans).mockResolvedValue({ plans: [executablePlan] })
+    vi.spyOn(dashboardApi, 'executeConfigurationPlan').mockResolvedValue({
+      id: executablePlan.id, hostname: executablePlan.hostname, status: 'verified',
+      message: 'VLAN creation was verified and saved to startup configuration.',
+    })
+    render(<ConfigurationRunPage canCreatePlan canExecutePlan/>)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Review and apply/ }))
+    const applyButton = screen.getByRole('button', { name: /Apply change/ })
+    expect(applyButton).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Confirm target hostname'), { target: { value: 'edge-01' } })
+    expect(applyButton).toBeEnabled()
+    fireEvent.click(applyButton)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('VLAN creation was verified and saved')
+    expect(dashboardApi.executeConfigurationPlan).toHaveBeenCalledWith(
+      executablePlan.id, executablePlan.hostname, executablePlan.operation,
+    )
   })
 })

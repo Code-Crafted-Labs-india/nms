@@ -199,9 +199,12 @@ var schema = []tableSpec{
 			operation TEXT NOT NULL,
 			parameters JSONB NOT NULL,
 			commands TEXT[] NOT NULL,
-			status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft')),
+			status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'running', 'verified', 'rolled_back', 'rollback_failed', 'failed')),
 			created_by TEXT NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			execution_started_at TIMESTAMPTZ,
+			execution_completed_at TIMESTAMPTZ,
+			execution_error TEXT NOT NULL DEFAULT ''
 		)`,
 		columns: []columnSpec{
 			{name: "device_id", dataType: "INTEGER", allowNull: false},
@@ -212,6 +215,9 @@ var schema = []tableSpec{
 			{name: "status", dataType: "TEXT", allowNull: false},
 			{name: "created_by", dataType: "TEXT", allowNull: false},
 			{name: "created_at", dataType: "TIMESTAMPTZ", allowNull: false},
+			{name: "execution_started_at", dataType: "TIMESTAMPTZ", allowNull: true},
+			{name: "execution_completed_at", dataType: "TIMESTAMPTZ", allowNull: true},
+			{name: "execution_error", dataType: "TEXT", allowNull: false},
 		},
 	},
 	{
@@ -299,6 +305,16 @@ func RunMigrations(ctx context.Context, database *DB, logger *slog.Logger) error
 		if _, err := database.Pool.Exec(ctx, statement); err != nil {
 			return fmt.Errorf("authentication schema synchronization failed: %w", err)
 		}
+	}
+	if _, err := database.Pool.Exec(ctx, `ALTER TABLE configuration_changes DROP CONSTRAINT IF EXISTS configuration_changes_status_check`); err != nil {
+		return fmt.Errorf("configuration execution status constraint removal failed: %w", err)
+	}
+	if _, err := database.Pool.Exec(ctx, `
+		ALTER TABLE configuration_changes
+			ADD CONSTRAINT configuration_changes_status_check
+			CHECK (status IN ('draft', 'running', 'sent', 'verified', 'rolled_back', 'rollback_failed', 'failed'))
+	`); err != nil {
+		return fmt.Errorf("configuration execution status migration failed: %w", err)
 	}
 	if _, err := database.Pool.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS snmp_device_health (

@@ -237,15 +237,22 @@ Expand beyond the pilot only when all applicable checks pass:
 ## 7. Known product limits to account for
 
 The repository status and roadmap identify several capabilities that affect
-real-world operations: protected credential profiles and SNMPv3, subnet
-discovery with operator approval, connectivity preflight, generated-config
-validation and rollback, vendor CPU/memory profiles, full audit controls (person-level attribution,
-before/after changes, SIEM forwarding, retention and tamper protection),
+real-world operations: SNMPv3, subnet discovery with operator approval,
+connectivity preflight, vendor CPU/memory profiles, full audit controls
+(person-level attribution, before/after changes, SIEM forwarding, retention and tamper protection),
 identity-provider login, notification delivery, SNMP trap/syslog ingestion,
 and production scale validation are incomplete or not implemented. Do not
 assume the presence of these features based on the UI or architecture diagrams.
 Decide whether each is required for the deployment and implement/validate it
 before relying on it.
+
+The only live-write path is the development Cisco Catalyst 9200L / IOS XE
+17.12.4 VLAN-create strategy. It has not been validated on physical or virtual
+switch hardware. OpenBao credentials must be configured for the service; the
+Compose deployment does not mount an Agent token. Its compensating rollback
+only removes a just-created VLAN and is not a config restore. Keep this path
+disabled from operational use until tested in an isolated lab with console
+recovery; all other profile/operation combinations remain drafts.
 
 The test/production selector is a polling-scope switch, not network discovery
 or a security boundary. It uses the `mock-` hostname prefix to distinguish lab

@@ -48,6 +48,7 @@ var configurationVersionPattern = regexp.MustCompile(`(?i)\b(?:software(?:\s+ver
 var atsIdentityPattern = regexp.MustCompile(`(?i)(?:\bATS\b|Allied\s+Telesis)`)
 var ats3900IdentityPattern = regexp.MustCompile(`(?i)\bATS[- ]?3900[- ]?24P6X\b`)
 var atsAOSIdentityPattern = regexp.MustCompile(`(?i)\bAOS\b`)
+var ciscoIOSXEIdentityPattern = regexp.MustCompile(`(?i)\bCisco IOS XE\b`)
 
 // detectConfigurationOS only returns an executable profile for device/version
 // combinations covered by a command reference. sysObjectID is retained as
@@ -132,6 +133,30 @@ func detectConfigurationOS(identity deviceIdentity) configurationOSDetection {
 		result.ProfileName = "Routing Switch CLI · V3.3.1"
 		result.Confidence = "high"
 		result.Reason = "The detected family and software version match the qualified Routing Switch CLI reference."
+		return result
+	}
+
+	if strings.Contains(modelLower, "c9200l") || ciscoIOSXEIdentityPattern.MatchString(description) {
+		result.Family = "Cisco Catalyst 9200L · IOS XE"
+		modelConfirmed := strings.Contains(modelLower, "c9200l") &&
+			(strings.Contains(descriptionLower, "c9200l") || ciscoIOSXEIdentityPattern.MatchString(description))
+		if !modelConfirmed {
+			result.Status = "identity_unconfirmed"
+			result.Confidence = "low"
+			result.Reason = "The inventory or system description suggests Cisco IOS XE, but both do not confirm a Catalyst 9200L. No command profile will be selected."
+			return result
+		}
+		if result.Version != "17.12.4" {
+			result.Status = "unsupported_version"
+			result.Confidence = "high"
+			result.Reason = fmt.Sprintf("Cisco Catalyst 9200L IOS XE version %s has no enabled command profile; the development profile is pinned to 17.12.4.", result.Version)
+			return result
+		}
+		result.Status = "supported"
+		result.Profile = "cisco-c9200l-iosxe@17.12.4"
+		result.ProfileName = "Cisco Catalyst 9200L · IOS XE 17.12.4"
+		result.Confidence = "high"
+		result.Reason = "Inventory and system description match the development profile; hardware qualification is still required before production changes."
 		return result
 	}
 

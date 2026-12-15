@@ -43,7 +43,10 @@ export type UserCreatePayload = { username:string; password:string; roleId:numbe
 export type UserUpdatePayload = { roleId?:number; isActive?:boolean; password?:string }
 export type ConfigurationPlan = {
   id:number; device_id:number; hostname:string; profile:string; operation:string
-  parameters:Record<string, unknown>; commands:string[]; status:'draft'; created_by:string; created_at:string
+  parameters:Record<string, unknown>; commands:string[]
+  status:'draft'|'running'|'sent'|'verified'|'rolled_back'|'rollback_failed'|'failed'
+  created_by:string; created_at:string; execution_started_at:string|null
+  execution_completed_at:string|null; execution_error:string
 }
 export type ConfigurationPlanRequest = {
   device_id:number; profile:string; operation:'create_vlan'|'configure_port'; vlan_id:number
@@ -139,6 +142,11 @@ export const dashboardApi = {
   createUser(payload:UserCreatePayload) { return request<{user:AuthUser}>('/api/v1/users',{method:'POST',body:JSON.stringify(payload)}) },
   updateUser(id:number,payload:UserUpdatePayload) { return request<{user:AuthUser}>(`/api/v1/users/${id}`,{method:'PUT',body:JSON.stringify(payload)}) },
   configurationPlans() { return request<{plans:ConfigurationPlan[]}>('/api/v1/configuration/plans') },
+  executeConfigurationPlan(id:number, hostname:string, operation:string) {
+    return request<{id:number;hostname:string;status:string;message:string}>(`/api/v1/configuration/plans/${id}/execute`,{
+      method:'POST',body:JSON.stringify({confirm_hostname:hostname,confirm_operation:operation}),
+    })
+  },
   configurationDevices() { return request<{devices:ConfigurationDevice[]}>('/api/v1/configuration/devices') },
   createConfigurationPlan(payload:ConfigurationPlanRequest) { return request<{id:number;hostname:string;profile:string;operation:string;commands:string[];status:'draft'}>('/api/v1/configuration/plans',{method:'POST',body:JSON.stringify(payload)}) },
   configurationTemplates() { return request<{templates:ConfigurationTemplate[]}>('/api/v1/configuration/templates') },

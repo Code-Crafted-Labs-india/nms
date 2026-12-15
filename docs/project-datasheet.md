@@ -75,21 +75,30 @@ authoring from target selection:
 
 ### Execution boundary
 
-The current configuration workflow **does not connect to switches or apply
-commands**. “Create run plan” means save a reviewable plan, not execute a
-configuration change. The OpenBao provider is credential lookup only; it is
-not yet connected to an execution API or worker. The SSH transport exists as a
-tested component but is not called by NMS workflows, and the Compose deployment
-does not mount/configure an OpenBao Agent token. Live execution, backup/diff,
-change approvals, verification, rollback, and firmware deployment are not
-implemented.
+A narrow live-write path is now implemented for **Cisco Catalyst 9200L on
+IOS XE 17.12.4, VLAN creation only**. The execution API revalidates the
+monitored device's fresh SNMP identity, requires a private management IP and
+pinned SSH host key, reads credentials from OpenBao, requires the operator to
+type the exact hostname and confirm the operation, and atomically claims the
+draft. It checks VLAN absence, applies only the registered VLAN command
+sequence, verifies the requested VLAN, saves startup configuration, and
+attempts a compensating VLAN removal if apply/verification/save fails.
+Execution state and errors are stored with the plan and shown in the run queue.
+Arbitrary template commands, other models/firmware, and other operations
+remain non-executable.
+
+This implementation has **not** been validated against physical or virtual
+switch hardware. Local SSH simulator and mocked-handler tests do not prove
+IOS XE prompt behavior or command compatibility. Compose does not yet mount an
+OpenBao Agent token file, so an operator must configure the provider in a
+native deployment before this route can run. Backups/diffs, approvals,
+general-purpose rollback, firmware deployment, and other vendor strategies
+remain unimplemented. Use an isolated lab switch and console recovery before
+any real-device write.
 
 Templates must not contain passwords, SNMP communities, private keys, or other
-secrets. The initial slice has no secret vault or secret-substitution feature.
-Live execution must remain disabled until an approved OpenBao deployment and
-token-delivery method, exact target switch profiles, SSH transport, device lab,
-separate approval controls, pre/post checks, and recovery behavior are
-implemented and validated.
+secrets. Credentials belong in OpenBao; keep its policy read-only and limited
+to the device records the execution service needs.
 
 ## Device and protocol scope
 
@@ -123,27 +132,24 @@ commands are correct or safe for that device.
 **Available in the project:** device inventory, dashboard, health and interface
 telemetry, alarms, basic LLDP topology, local accounts/RBAC, audit-event view,
 OS identity detection for a limited set of command references, reusable
-configuration templates, per-run variable validation, and draft run-plan
-history.
+configuration templates, per-run variable validation, draft run-plan history,
+and a guarded Cisco C9200L IOS XE 17.12.4 VLAN-create execution path with
+verification and compensating rollback logic.
 
-**Not yet available:** live switch configuration execution, multi-vendor
-qualification, production-wired protected device credential storage, command
-approval and rollback, config backup/diff, firmware lifecycle, SNMP trap/syslog
-processing, NTA/flow analysis, customer-scale validation, and OEM/commercial
-vendor support. The OpenBao provider and SSH transport are implemented as
-isolated components but are not wired into a production Compose deployment or
-live execution path. No vendor-specific interactive CLI behavior has been
-tested.
+**Not yet available:** physical/virtual switch validation, multi-vendor
+qualification, OpenBao Agent provisioning in Compose, change approvals,
+configuration backup/diff and general restore, firmware lifecycle, SNMP
+trap/syslog processing, NTA/flow analysis, customer-scale validation, and
+OEM/commercial vendor support.
 
 ## Preliminary operating assumptions
 
 - Start with one target device per run plan; bulk deployment is not part of
   this initial slice.
 - Create separate templates for each exact vendor/model/OS/firmware profile.
-- Confirm each command set in a vendor reference and lab before any future
-  live execution.
-- Treat all run plans as drafts until a separately approved execution
-  capability exists.
+- Treat all plans outside the exact C9200L IOS XE 17.12.4 VLAN-create strategy
+  as drafts; lab-qualify the narrow executable strategy before live use.
+- Require console or independent out-of-band recovery before any device write.
 - Do not infer scale or infrastructure sizing from the current demo data.
 
 ## Inputs needed to baseline a customer deployment

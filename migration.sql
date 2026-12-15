@@ -197,8 +197,8 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at
     ON auth_sessions (expires_at);
 
--- Configuration plans are review artifacts only. Device execution is not
--- enabled until a tested vendor adapter and protected credential store exist.
+-- Configuration plans have an auditable execution lifecycle. Only explicitly
+-- qualified strategies may move a plan beyond draft.
 CREATE TABLE IF NOT EXISTS configuration_changes (
     id BIGSERIAL PRIMARY KEY,
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -206,9 +206,12 @@ CREATE TABLE IF NOT EXISTS configuration_changes (
     operation TEXT NOT NULL,
     parameters JSONB NOT NULL,
     commands TEXT[] NOT NULL,
-    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'running', 'sent', 'verified', 'rolled_back', 'rollback_failed', 'failed')),
     created_by TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    execution_started_at TIMESTAMPTZ,
+    execution_completed_at TIMESTAMPTZ,
+    execution_error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_configuration_changes_created_at
     ON configuration_changes (created_at DESC);

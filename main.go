@@ -18,6 +18,7 @@ import (
 	"nms-middleware/handlers"
 	"nms-middleware/opmanager"
 	"nms-middleware/ping"
+	"nms-middleware/switchssh"
 	"nms-middleware/telegrafconfig"
 	"nms-middleware/topology"
 )
@@ -68,10 +69,10 @@ func main() {
 	}
 	var sshCredentials credentialstore.SSHCredentialProvider
 	if openBao == nil {
-		logger.Info("Device credential store is not configured; live device execution remains disabled")
+		logger.Info("Device credential store is not configured; configuration execution requests will fail closed")
 	} else {
 		sshCredentials = openBao
-		logger.Info("OpenBao credential lookup is configured; live device execution remains disabled until a validated switch strategy is enabled")
+		logger.Info("OpenBao credential lookup is configured; only registered device strategies can be executed")
 	}
 
 	opManagerClient, err := opmanager.NewClient(
@@ -197,9 +198,11 @@ func main() {
 	mux.Handle("PUT /api/v1/configuration/templates/{id}", audited("configuration.templates.update", "configuration.templates.manage", handlers.ConfigurationTemplatesHandler(database)))
 	mux.Handle("DELETE /api/v1/configuration/templates/{id}", audited("configuration.templates.delete", "configuration.templates.manage", handlers.ConfigurationTemplatesHandler(database)))
 	mux.Handle("POST /api/v1/configuration/templates/{id}/plans", audited("configuration.template.plan.create", "configuration.plan.create", handlers.ConfigurationTemplatePlanHandler(database)))
+	mux.Handle("POST /api/v1/configuration/plans/{id}/execute", audited("configuration.plan.execute", "configuration.execute", handlers.ConfigurationPlanExecutionHandler(database, app.sshCredentials, switchssh.Client{})))
 	mux.Handle("OPTIONS /api/v1/configuration/templates", handlers.RequestLogger(handlers.PreflightHandler()))
 	mux.Handle("OPTIONS /api/v1/configuration/templates/{id}", handlers.RequestLogger(handlers.PreflightHandler()))
 	mux.Handle("OPTIONS /api/v1/configuration/templates/{id}/plans", handlers.RequestLogger(handlers.PreflightHandler()))
+	mux.Handle("OPTIONS /api/v1/configuration/plans/{id}/execute", handlers.RequestLogger(handlers.PreflightHandler()))
 	mux.Handle("GET /api/v1/permissions", audited("permissions.read", "roles.manage", handlers.PermissionsHandler()))
 	mux.Handle("GET /api/v1/roles", audited("roles.read", "roles.manage", handlers.RolesHandler(database)))
 	mux.Handle("POST /api/v1/roles", audited("roles.create", "roles.manage", handlers.RolesHandler(database)))

@@ -24,16 +24,19 @@ type configurationPlanRequest struct {
 }
 
 type configurationPlan struct {
-	ID         int64           `json:"id"`
-	DeviceID   int             `json:"device_id"`
-	Hostname   string          `json:"hostname"`
-	Profile    string          `json:"profile"`
-	Operation  string          `json:"operation"`
-	Parameters json.RawMessage `json:"parameters"`
-	Commands   []string        `json:"commands"`
-	Status     string          `json:"status"`
-	CreatedBy  string          `json:"created_by"`
-	CreatedAt  string          `json:"created_at"`
+	ID                   int64           `json:"id"`
+	DeviceID             int             `json:"device_id"`
+	Hostname             string          `json:"hostname"`
+	Profile              string          `json:"profile"`
+	Operation            string          `json:"operation"`
+	Parameters           json.RawMessage `json:"parameters"`
+	Commands             []string        `json:"commands"`
+	Status               string          `json:"status"`
+	CreatedBy            string          `json:"created_by"`
+	CreatedAt            string          `json:"created_at"`
+	ExecutionStartedAt   *string         `json:"execution_started_at"`
+	ExecutionCompletedAt *string         `json:"execution_completed_at"`
+	ExecutionError       string          `json:"execution_error"`
 }
 
 var configNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
@@ -116,9 +119,30 @@ func (routingSwitchConfigurationStrategy) trunkVLAN(list string) string {
 	return "switchport trunk allowed vlan add " + list
 }
 
+type ciscoC9200LConfigurationStrategy struct{}
+
+func (ciscoC9200LConfigurationStrategy) matches(profile string) bool {
+	return profile == "cisco-c9200l-iosxe@17.12.4"
+}
+
+func (ciscoC9200LConfigurationStrategy) globalConfig() string { return "configure terminal" }
+
+func (ciscoC9200LConfigurationStrategy) createVLAN(id int, name string) []string {
+	return []string{"configure terminal", fmt.Sprintf("vlan %d", id), "name " + name, "end"}
+}
+
+func (ciscoC9200LConfigurationStrategy) accessVLAN(id int) string {
+	return fmt.Sprintf("switchport access vlan %d", id)
+}
+
+func (ciscoC9200LConfigurationStrategy) trunkVLAN(list string) string {
+	return "switchport trunk allowed vlan " + list
+}
+
 func configurationCommandStrategyFor(profile string) (configurationCommandStrategy, error) {
 	strategies := []configurationCommandStrategy{
 		ats3900ConfigurationStrategy{},
+		ciscoC9200LConfigurationStrategy{},
 		atsCLIConfigurationStrategy{},
 		routingSwitchConfigurationStrategy{},
 	}
@@ -145,7 +169,10 @@ func configurationPlansHandler(database configurationQueries) http.HandlerFunc {
 		case http.MethodGet:
 			rows, err := database.Query(r.Context(), `
 				SELECT c.id, c.device_id, d.hostname, c.profile, c.operation,
-				       c.parameters, c.commands, c.status, c.created_by, c.created_at
+				       c.parameters, c.commands, c.status, c.created_by, c.created_at,
+				       to_char(c.execution_started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+				       to_char(c.execution_completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+				       c.execution_error
 				FROM configuration_changes c JOIN devices d ON d.id=c.device_id
 				ORDER BY c.created_at DESC LIMIT 100`)
 			if err != nil {
@@ -156,7 +183,7 @@ func configurationPlansHandler(database configurationQueries) http.HandlerFunc {
 			plans := make([]configurationPlan, 0)
 			for rows.Next() {
 				var p configurationPlan
-				if err := rows.Scan(&p.ID, &p.DeviceID, &p.Hostname, &p.Profile, &p.Operation, &p.Parameters, &p.Commands, &p.Status, &p.CreatedBy, &p.CreatedAt); err != nil {
+				if err := rows.Scan(&p.ID, &p.DeviceID, &p.Hostname, &p.Profile, &p.Operation, &p.Parameters, &p.Commands, &p.Status, &p.CreatedBy, &p.CreatedAt, &p.ExecutionStartedAt, &p.ExecutionCompletedAt, &p.ExecutionError); err != nil {
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "configuration plans unavailable"})
 					return
 				}

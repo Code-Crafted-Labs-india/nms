@@ -358,12 +358,13 @@ Routes are registered in [`../main.go`](../main.go); handlers are in
 | `POST /api/v1/alarms/{id}/resolve` | Session + CSRF | Manually resolve event row |
 | `GET /api/v1/audit` | Session | Newest-first paginated audit metadata |
 | `GET /api/v1/configuration/devices` | Session | Current SNMP identity evidence and detected OS/profile eligibility for each monitored device |
-| `GET /api/v1/configuration/plans` | Session | Newest-first list of the latest 100 saved CLI drafts |
+| `GET /api/v1/configuration/plans` | Session | Newest-first list of the latest 100 plans, including execution status and timestamps |
 | `POST /api/v1/configuration/plans` | Session + CSRF | Validate and save a VLAN or switchport command preview; never contacts a device |
 | `GET /api/v1/configuration/templates` | Session (`configuration.read`) | List reusable command templates |
 | `POST /api/v1/configuration/templates` | Session + CSRF (`configuration.templates.manage`) | Create a validated template |
 | `PUT/DELETE /api/v1/configuration/templates/{id}` | Session + CSRF (`configuration.templates.manage`) | Update or delete a template |
 | `POST /api/v1/configuration/templates/{id}/plans` | Session + CSRF (`configuration.plan.create`) | Validate a selected device and per-run variables, then save an attributed draft; never contacts a device |
+| `POST /api/v1/configuration/plans/{id}/execute` | Session + CSRF (`configuration.execute`) | Execute only the constrained Cisco C9200L IOS XE 17.12.4 VLAN-create strategy after exact hostname/operation confirmation |
 | `GET /api/v1/permissions` | Session (`roles.manage`) | Fixed application permission catalog |
 | `GET/POST /api/v1/roles`, `PUT/DELETE /api/v1/roles/{id}` | Session (`roles.manage`); CSRF for writes | List and manage custom roles; the built-in admin role is protected |
 | `GET/POST /api/v1/users`, `PUT /api/v1/users/{id}` | Session (`users.manage`); CSRF for writes | List and manage accounts; role assignment additionally requires `roles.manage` |
@@ -403,7 +404,9 @@ version exactly, then saves the rendered commands in `configuration_changes`
 as a draft. It does not independently verify template vendor or OS family
 against the device. Template management requires
 `configuration.templates.manage`; plan creation requires
-`configuration.plan.create`.
+`configuration.plan.create`. Execution additionally requires
+`configuration.execute`, which is separately assignable through RBAC and is
+granted to the built-in administrator.
 
 The legacy configuration-plan endpoint also retains VLAN and switchport
 command preview generation for documented profiles. Telegraf collects
@@ -417,10 +420,27 @@ and `switchport` command syntax. The supplied private MIB has a version scalar
 under its enterprise tree, but its `operate` parent declaration is commented
 out and it does not identify the ATS-3900 product; NMS therefore does not poll
 that unverified OID. Other Type 3 models and firmware still need qualification.
-All generated plans are review artifacts only. No SSH connection, device write
-credential, apply operation, backup, or rollback is implemented. The
-`configuration_changes` table is a draft queue, not a device configuration
-archive or a complete change-control ledger.
+The execution endpoint is intentionally narrow: it accepts only a new VLAN
+plan on a monitored device whose recent SNMP identity resolves to the exact
+C9200L IOS XE 17.12.4 profile, with a private management IP and pinned SSH
+host-key fingerprints retrieved from OpenBao. The operator must type the
+target hostname and confirm the saved operation. The service checks that the
+VLAN is absent, applies the strategy-generated commands, verifies the VLAN
+name/state, and saves startup configuration. If apply, verification, or save
+fails, it attempts to remove the newly created VLAN and verifies that
+compensating rollback. Plan status records `running`, `verified`, `rolled_back`,
+`rollback_failed`, or `failed`; the UI flags rollback failure for urgent
+operator inspection.
+
+This is not a general configuration-management engine. The compensating
+rollback covers only a newly created VLAN; there is no encrypted running-config
+backup/diff, generic restore, change-approval workflow, firmware deployment,
+or physical-device qualification. The SSH local simulator and mocked handler
+tests do not establish device behavior. The execution API uses the configured
+OpenBao provider, but Compose does not yet provision its Agent/token mount;
+configure it explicitly for a native service deployment. Keep live writes off
+until an isolated C9200L on the exact IOS XE release has been tested with
+console recovery available.
 
 ### Credential-store provider contract
 
@@ -444,10 +464,9 @@ write, delete, policy-management, or broad KV-list rights. The Agent's own
 authentication and token sink still need deployment-specific review.
 
 This provider is not a full credential lifecycle integration: no secret
-provisioning/rotation UI exists, it is not wired into Compose or an execution
-workflow, and no switch-specific strategy consumes the returned credentials.
-Never interpret a successful lookup as permission to execute a configuration
-plan.
+provisioning/rotation UI exists, and it is not wired into the Compose
+deployment. Its credentials are consumed only by the restricted Cisco VLAN
+execution route when the service is explicitly configured with OpenBao.
 
 To trace a user-visible field end-to-end, follow this chain:
 
@@ -683,7 +702,7 @@ flowchart LR
     TRAP[SNMP traps and informs<br/>commonly UDP 162]
     SYSLOG[Syslog ingestion<br/>transport/port policy TBD]
     VAULT[OpenBao KV v2 lookup<br/>backend provider only]
-    CFG[Switch configuration executor<br/>not implemented]
+    CFG[Restricted Cisco VLAN executor<br/>single profile, lab qualification pending]
     CLI[SSH CLI transport<br/>local simulator tested]
     NETCONF[NETCONF over SSH<br/>candidate: TCP 830]
     RESTCONF[RESTCONF over HTTPS<br/>candidate: HTTPS]
