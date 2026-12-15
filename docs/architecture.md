@@ -422,6 +422,33 @@ credential, apply operation, backup, or rollback is implemented. The
 `configuration_changes` table is a draft queue, not a device configuration
 archive or a complete change-control ledger.
 
+### Credential-store provider contract
+
+The optional OpenBao provider is configured for a native service deployment
+with:
+
+- `NMS_OPENBAO_ADDR`: HTTPS URL of the approved OpenBao service.
+- `NMS_OPENBAO_TOKEN_FILE`: absolute path to a regular, owner-only file
+  populated by OpenBao Agent. The application does not accept a token in an
+  environment variable.
+- `NMS_OPENBAO_KV_MOUNT`: KV v2 mount (default `secret`).
+- `NMS_OPENBAO_DEVICE_PATH_PREFIX`: path prefix (default `nms/devices`); the
+  lookup key appends the NMS device ID.
+
+Each KV record must contain exactly one of `password` or `private_key`,
+`username`, optional `private_key_passphrase` (key auth only), and one or more
+`host_key_fingerprints` values in OpenSSH SHA256 fingerprint form. A narrowly
+scoped OpenBao policy should grant `read` only to the per-device records that
+the execution service is authorized to access. Do not grant the NMS token
+write, delete, policy-management, or broad KV-list rights. The Agent's own
+authentication and token sink still need deployment-specific review.
+
+This provider is not a full credential lifecycle integration: no secret
+provisioning/rotation UI exists, it is not wired into Compose or an execution
+workflow, and no switch-specific strategy consumes the returned credentials.
+Never interpret a successful lookup as permission to execute a configuration
+plan.
+
 To trace a user-visible field end-to-end, follow this chain:
 
 1. UI view and TypeScript type in `ui/src/App.tsx` and `ui/src/api.ts`.
@@ -651,12 +678,13 @@ flowchart LR
   TG -.-> IFMIB
   TG -.-> LLMIB
 
-  subgraph Planned["Planned or unselected; not implemented"]
+  subgraph Planned["Partially implemented or planned"]
     V3[SNMPv3 authPriv<br/>credential profiles]
     TRAP[SNMP traps and informs<br/>commonly UDP 162]
     SYSLOG[Syslog ingestion<br/>transport/port policy TBD]
-    CFG[Switch configuration adapter]
-    CLI[SSH CLI<br/>candidate: TCP 22]
+    VAULT[OpenBao KV v2 lookup<br/>backend provider only]
+    CFG[Switch configuration executor<br/>not implemented]
+    CLI[SSH CLI transport<br/>local simulator tested]
     NETCONF[NETCONF over SSH<br/>candidate: TCP 830]
     RESTCONF[RESTCONF over HTTPS<br/>candidate: HTTPS]
     VERIFY[Backup, diff, approval,<br/>apply, verify, rollback]
@@ -665,6 +693,7 @@ flowchart LR
   SW -.->|device events| TRAP
   SW -.->|device events| SYSLOG
   GO -.-> CFG
+  VAULT -.-> CFG
   CFG -.-> CLI
   CFG -.-> NETCONF
   CFG -.-> RESTCONF
@@ -673,17 +702,30 @@ flowchart LR
   classDef current fill:#173d35,stroke:#57d3a0,color:#e7fff5
   classDef planned fill:#172d4a,stroke:#72a7ff,color:#eaf2ff
   class SW,TG,GO,DB,WEB,NGINX,GF,VOL,SYS,IFMIB,LLMIB current
+  class VAULT planned
   class V3,TRAP,SYSLOG,CFG,CLI,NETCONF,RESTCONF,VERIFY planned
 ```
 
-The switch configuration options at the bottom are **alternatives to
-investigate**, not selected implementations. The project currently renders
-CLI text for review and stores it in PostgreSQL; it has no SSH, NETCONF, or
-RESTCONF client that opens a device session. Select a write protocol only after
-checking the exact switch model/firmware, vendor support, authentication
-requirements, and lab acceptance criteria. The current Compose DB connection
-uses `sslmode=disable`; the internal HTTP paths are not a replacement for
-TLS at a real deployment boundary.
+The project renders CLI text for review and stores it in PostgreSQL. It now has
+a bounded interactive SSH transport, tested against a local virtual SSH
+server, but no configuration API or worker invokes it. The local test does not
+simulate a switch OS, prompts, command grammar, or recovery. NETCONF and
+RESTCONF clients are not implemented. Command rendering is organized into
+profile-specific strategies for existing ATS and Routing Switch examples;
+this is a code pattern, not evidence of hardware qualification.
+
+The `credentialstore` package includes an OpenBao KV v2 read provider: it
+requires HTTPS, reads an owner-only token file (intended to be populated by an
+OpenBao Agent), rejects redirects, and requires pinned SSH host-key
+fingerprints in the retrieved record. `main.go` can initialize the provider,
+but no execution route consumes it. The supplied Compose stack does not mount
+the Agent token. OpenBao approval, authentication method, policy, deployment,
+and token delivery remain deployment decisions. No device write is enabled.
+
+Select and qualify a write protocol only after checking the exact switch
+model/firmware, vendor support, authentication requirements, and lab acceptance
+criteria. The current Compose DB connection uses `sslmode=disable`; the
+internal HTTP paths are not a replacement for TLS at a real deployment boundary.
 
 ### Protocols and concepts to study
 

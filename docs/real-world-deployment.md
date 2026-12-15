@@ -59,6 +59,34 @@ views needed for approved metrics and LLDP. Enable LLDP where topology
 collection is desired. Confirm that ICMP is permitted if reachability checks
 are required. Never use the mock `public` community on real devices.
 
+## 2a. Physical lab inputs for the first configuration-write test
+
+The local SSH simulator validates transport behavior only; it is not a switch
+simulator and does not qualify CLI syntax or state changes. Before connecting a
+physical switch, request a dedicated, non-production lab target and:
+
+- Manufacturer, exact model, hardware revision, serial number, and exact
+  firmware/software build; confirm it matches a profile and command reference.
+- A unique management IP reachable from the NMS test host, approved route and
+  firewall rules, and SSH on the agreed TCP port (default assumption: 22).
+- SSH host-key fingerprint gathered through a trusted channel, and an
+  individual least-privilege test account delivered through the approved
+  secrets manager. Never send passwords, private keys, or SNMP communities in
+  this request.
+- Console or other out-of-band recovery access, a named client engineer
+  present during the test, and a maintenance window.
+- An isolated access port that is not an uplink, management interface, or
+  production dependency; a reserved test VLAN ID; expected before/after
+  output; and the vendor's exact backup, verification, and rollback commands.
+- A pre-test configuration backup and a recovery plan, plus explicit success
+  criteria for applying the test change, reading it back, restoring the
+  original state, and confirming reachability.
+
+Do not use a production switch or alter an uplink for the first write test.
+The current NMS still has no plan execution endpoint; this checklist is for
+preparing a future, isolated hardware qualification after the execution and
+recovery workflow is implemented.
+
 ## 3. Build a production deployment configuration
 
 Create and review a production-specific Compose/configuration set before
@@ -86,7 +114,13 @@ At minimum, the production configuration must:
 4. Protect SNMP community values before connecting real devices. Today they
    are stored in the database and generated Telegraf file as plaintext; the
    volume is shared with Telegraf and is not encrypted. Do not use production
-   secrets until protected credential storage is implemented and reviewed.
+   SNMP secrets until protected credential storage is implemented and reviewed.
+   The backend contains an optional OpenBao KV v2 SSH-credential read provider
+   and a bounded SSH transport tested against a local SSH simulator. Neither is
+   connected to the plan workflow or wired into this Compose deployment.
+   OpenBao deployment/authentication, narrow read policy, Agent token delivery,
+   switch-specific CLI validation, and security review are still required; this
+   does not protect current SNMP community storage.
 5. Validate IF-MIB counter support/width and LLDP-MIB access per device family.
    Current generic polling does not collect vendor CPU or memory metrics.
    Those need tested model-specific OIDs, units, and polling profiles before

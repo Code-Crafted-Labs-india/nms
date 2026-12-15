@@ -40,6 +40,15 @@ has been certified or sized for a particular customer environment.
   operations, with permission checks and audit events.
 - A separate run-planning workflow stores attributed draft plans. Templates can
   use named per-run variables; the API rejects missing, extra, or unsafe values.
+- Command rendering now uses profile-specific strategy implementations,
+  retaining the existing ATS and Routing Switch preview syntax.
+- A backend OpenBao KV v2 provider can retrieve per-device SSH credentials
+  over HTTPS using an owner-only OpenBao Agent token file. Credentials require
+  pinned SSH host-key fingerprints and are not written to the NMS database.
+- A bounded interactive SSH transport has been tested against a local virtual
+  SSH server for pinned host-key verification, ordered commands, command-error
+  stopping, and multiline-input rejection. This is not a switch OS simulator
+  and does not validate any vendor CLI.
 - Backend tests pass, all five configuration UI tests pass, and the UI
   production build succeeds. These checks validate software behavior only;
   they do not qualify commands on customer switches.
@@ -68,14 +77,19 @@ authoring from target selection:
 
 The current configuration workflow **does not connect to switches or apply
 commands**. “Create run plan” means save a reviewable plan, not execute a
-configuration change. Live execution, backup/diff, change approvals,
-verification, rollback, and firmware deployment are not implemented.
+configuration change. The OpenBao provider is credential lookup only; it is
+not yet connected to an execution API or worker. The SSH transport exists as a
+tested component but is not called by NMS workflows, and the Compose deployment
+does not mount/configure an OpenBao Agent token. Live execution, backup/diff,
+change approvals, verification, rollback, and firmware deployment are not
+implemented.
 
 Templates must not contain passwords, SNMP communities, private keys, or other
 secrets. The initial slice has no secret vault or secret-substitution feature.
-Live execution should remain disabled until a supported transport, protected
-credential store, device lab, role/approval policy, pre/post checks, and
-rollback behavior are designed and validated.
+Live execution must remain disabled until an approved OpenBao deployment and
+token-delivery method, exact target switch profiles, SSH transport, device lab,
+separate approval controls, pre/post checks, and recovery behavior are
+implemented and validated.
 
 ## Device and protocol scope
 
@@ -113,10 +127,13 @@ configuration templates, per-run variable validation, and draft run-plan
 history.
 
 **Not yet available:** live switch configuration execution, multi-vendor
-qualification, protected device credential storage, command approval and
-rollback, config backup/diff, firmware lifecycle, SNMP trap/syslog processing,
-NTA/flow analysis, customer-scale validation, and OEM/commercial vendor
-support.
+qualification, production-wired protected device credential storage, command
+approval and rollback, config backup/diff, firmware lifecycle, SNMP trap/syslog
+processing, NTA/flow analysis, customer-scale validation, and OEM/commercial
+vendor support. The OpenBao provider and SSH transport are implemented as
+isolated components but are not wired into a production Compose deployment or
+live execution path. No vendor-specific interactive CLI behavior has been
+tested.
 
 ## Preliminary operating assumptions
 
@@ -139,7 +156,8 @@ support.
    authentication/privacy settings.
 4. Required command domains and acceptance tests, including whether ACL,
    VLAN, QoS, routing, firmware, and security settings are in scope.
-5. Approved write transport, credential-management system, approvers,
+5. Approval of OpenBao (or an alternative secrets manager), the OpenBao Agent
+   deployment/authentication method, approved write transport, approvers,
    maintenance windows, backup, pre/post checks, and rollback requirements.
 6. Deployment platform, availability/recovery targets, data retention,
    identity provider, SIEM, and support expectations.

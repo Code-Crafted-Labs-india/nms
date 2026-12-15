@@ -48,6 +48,88 @@ func isATS3900ConfigurationProfile(profile string) bool {
 	return profile == "ats3900-aos@3.3.1.1"
 }
 
+type configurationCommandStrategy interface {
+	matches(string) bool
+	globalConfig() string
+	createVLAN(int, string) []string
+	accessVLAN(int) string
+	trunkVLAN(string) string
+}
+
+type atsCLIConfigurationStrategy struct{}
+
+func (atsCLIConfigurationStrategy) matches(profile string) bool {
+	return isATSConfigurationProfile(profile) && !isATS3900ConfigurationProfile(profile)
+}
+
+func (atsCLIConfigurationStrategy) globalConfig() string { return "configure terminal" }
+
+func (atsCLIConfigurationStrategy) createVLAN(id int, name string) []string {
+	return []string{"configure terminal", fmt.Sprintf("vlan %d", id), "name " + name, "exit"}
+}
+
+func (atsCLIConfigurationStrategy) accessVLAN(id int) string {
+	return fmt.Sprintf("switchport pvid %d", id)
+}
+
+func (atsCLIConfigurationStrategy) trunkVLAN(list string) string {
+	return "switchport trunk vlan-allowed " + list
+}
+
+type ats3900ConfigurationStrategy struct{}
+
+func (ats3900ConfigurationStrategy) matches(profile string) bool {
+	return isATS3900ConfigurationProfile(profile)
+}
+
+func (ats3900ConfigurationStrategy) globalConfig() string { return "config" }
+
+func (ats3900ConfigurationStrategy) createVLAN(id int, name string) []string {
+	return []string{"config", fmt.Sprintf("vlan-view %d", id), "name " + name, "quit"}
+}
+
+func (ats3900ConfigurationStrategy) accessVLAN(id int) string {
+	return fmt.Sprintf("switchport pvid %d", id)
+}
+
+func (ats3900ConfigurationStrategy) trunkVLAN(list string) string {
+	return "switchport trunk vlan-allowed " + list
+}
+
+type routingSwitchConfigurationStrategy struct{}
+
+func (routingSwitchConfigurationStrategy) matches(profile string) bool {
+	return profile == "routing-v3.3.1"
+}
+
+func (routingSwitchConfigurationStrategy) globalConfig() string { return "configure terminal" }
+
+func (routingSwitchConfigurationStrategy) createVLAN(id int, name string) []string {
+	return []string{"configure terminal", "vlan database", fmt.Sprintf("vlan %d name %s state enable", id, name), "exit"}
+}
+
+func (routingSwitchConfigurationStrategy) accessVLAN(id int) string {
+	return fmt.Sprintf("switchport access vlan %d", id)
+}
+
+func (routingSwitchConfigurationStrategy) trunkVLAN(list string) string {
+	return "switchport trunk allowed vlan add " + list
+}
+
+func configurationCommandStrategyFor(profile string) (configurationCommandStrategy, error) {
+	strategies := []configurationCommandStrategy{
+		ats3900ConfigurationStrategy{},
+		atsCLIConfigurationStrategy{},
+		routingSwitchConfigurationStrategy{},
+	}
+	for _, strategy := range strategies {
+		if strategy.matches(profile) {
+			return strategy, nil
+		}
+	}
+	return nil, fmt.Errorf("this command profile is not enabled")
+}
+
 // ConfigurationPlansHandler persists reviewable CLI plans. It never connects
 // to or sends commands to a managed device.
 func ConfigurationPlansHandler(database *db.DB) http.HandlerFunc {
@@ -154,10 +236,9 @@ func renderConfigurationCommands(r configurationPlanRequest) ([]string, map[stri
 	if r.DeviceID < 1 {
 		return nil, nil, fmt.Errorf("select a valid device")
 	}
-	atsProfile := isATSConfigurationProfile(r.Profile)
-	ats3900Profile := isATS3900ConfigurationProfile(r.Profile)
-	if !atsProfile && !ats3900Profile && r.Profile != "routing-v3.3.1" {
-		return nil, nil, fmt.Errorf("this command profile is not enabled")
+	strategy, err := configurationCommandStrategyFor(r.Profile)
+	if err != nil {
+		return nil, nil, err
 	}
 	if r.VLANID < 2 || r.VLANID > 4094 {
 		return nil, nil, fmt.Errorf("VLAN ID must be between 2 and 4094")
@@ -170,13 +251,7 @@ func renderConfigurationCommands(r configurationPlanRequest) ([]string, map[stri
 	}
 	params := map[string]any{"vlan_id": r.VLANID, "vlan_name": r.VLANName}
 	if r.Operation == "create_vlan" {
-		if ats3900Profile {
-			return []string{"config", fmt.Sprintf("vlan-view %d", r.VLANID), "name " + r.VLANName, "quit"}, params, nil
-		}
-		if atsProfile {
-			return []string{"configure terminal", fmt.Sprintf("vlan %d", r.VLANID), "name " + r.VLANName, "exit"}, params, nil
-		}
-		return []string{"configure terminal", "vlan database", fmt.Sprintf("vlan %d name %s state enable", r.VLANID, r.VLANName), "exit"}, params, nil
+		return strategy.createVLAN(r.VLANID, r.VLANName), params, nil
 	}
 	if r.Operation != "configure_port" {
 		return nil, nil, fmt.Errorf("choose VLAN creation or port VLAN membership")
@@ -188,18 +263,9 @@ func renderConfigurationCommands(r configurationPlanRequest) ([]string, map[stri
 	if r.PortMode != "access" && r.PortMode != "trunk" {
 		return nil, nil, fmt.Errorf("port mode must be access or trunk")
 	}
-	globalConfig := "configure terminal"
-	if ats3900Profile {
-		globalConfig = "config"
-	}
-	commands := []string{globalConfig, "interface " + r.Interface}
+	commands := []string{strategy.globalConfig(), "interface " + r.Interface}
 	if r.PortMode == "access" {
-		commands = append(commands, "switchport mode access")
-		if atsProfile || ats3900Profile {
-			commands = append(commands, fmt.Sprintf("switchport pvid %d", r.VLANID))
-		} else {
-			commands = append(commands, fmt.Sprintf("switchport access vlan %d", r.VLANID))
-		}
+		commands = append(commands, "switchport mode access", strategy.accessVLAN(r.VLANID))
 	} else {
 		if len(r.AllowedVLANs) == 0 {
 			return nil, nil, fmt.Errorf("add at least one allowed VLAN for a trunk port")
@@ -216,13 +282,7 @@ func renderConfigurationCommands(r configurationPlanRequest) ([]string, map[stri
 		list := strings.Join(values, ",")
 		params["allowed_vlans"] = r.AllowedVLANs
 		commands = append(commands, "switchport mode trunk")
-		if ats3900Profile {
-			commands = append(commands, "switchport trunk vlan-allowed "+list)
-		} else if atsProfile {
-			commands = append(commands, "switchport trunk vlan-allowed "+list)
-		} else {
-			commands = append(commands, "switchport trunk allowed vlan add "+list)
-		}
+		commands = append(commands, strategy.trunkVLAN(list))
 	}
 	return commands, params, nil
 }

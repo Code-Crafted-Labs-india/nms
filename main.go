@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nms-middleware/alert"
+	"nms-middleware/credentialstore"
 	"nms-middleware/db"
 	"nms-middleware/discovery"
 	"nms-middleware/handlers"
@@ -27,10 +28,11 @@ type config struct {
 }
 
 type application struct {
-	config    config
-	logger    *slog.Logger
-	db        *db.DB
-	opManager *opmanager.Client
+	config         config
+	logger         *slog.Logger
+	db             *db.DB
+	opManager      *opmanager.Client
+	sshCredentials credentialstore.SSHCredentialProvider
 }
 
 func main() {
@@ -59,6 +61,19 @@ func main() {
 		logger = slog.New(slog.NewTextHandler(os.Stdout, nil))
 	}
 
+	openBao, err := credentialstore.NewOpenBaoFromEnv()
+	if err != nil && err != credentialstore.ErrNotConfigured {
+		logger.Error("Device credential store configuration rejected", "error", err)
+		os.Exit(1)
+	}
+	var sshCredentials credentialstore.SSHCredentialProvider
+	if openBao == nil {
+		logger.Info("Device credential store is not configured; live device execution remains disabled")
+	} else {
+		sshCredentials = openBao
+		logger.Info("OpenBao credential lookup is configured; live device execution remains disabled until a validated switch strategy is enabled")
+	}
+
 	opManagerClient, err := opmanager.NewClient(
 		os.Getenv("OPMANAGER_BASE_URL"),
 		os.Getenv("OPMANAGER_API_KEY"),
@@ -77,10 +92,11 @@ func main() {
 	}
 
 	app := &application{
-		config:    cfg,
-		logger:    logger,
-		db:        database,
-		opManager: opManagerClient,
+		config:         cfg,
+		logger:         logger,
+		db:             database,
+		opManager:      opManagerClient,
+		sshCredentials: sshCredentials,
 	}
 	// 1. Initialize the managed root context to automatically catch OS termination events
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
