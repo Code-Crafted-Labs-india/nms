@@ -51,17 +51,10 @@ provides a foundation for inventory, basic telemetry, polling-based alarms,
 device views, and LLDP topology, but it is not currently an OEM-supported or
 commercially established NMS and does not currently provide the full switch
 configuration, VLAN/policy deployment, firmware lifecycle, full person-level
-<<<<<<< HEAD
 audit and SIEM controls, notification, or NTA scope in the specification.
 Named local accounts and permission-based roles are now available, and the
 metadata audit log attributes events to those accounts, but it does not provide
 before/after change diffs or protected external retention.
-=======
-person-level audit controls, notification, or NTA scope in the specification. A
-basic metadata audit log for authentication and API activity is now present,
-but it attributes users only to the shared bootstrap account and does not
-provide before/after change diffs or protected external retention.
->>>>>>> feat/commercial-nms-adoption
 
 Accordingly, we will not represent NMS as fully compliant with the
 OEM/commercial-product requirements or claim that planned features are already

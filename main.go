@@ -169,19 +169,9 @@ func main() {
 	mux.Handle("GET /api/v1/devices", audited("devices.list", "inventory.read", handlers.InventoryHandler(database)))
 	mux.Handle("GET /api/v1/devices/{id}", audited("devices.read", "inventory.read", handlers.DeviceDetailHandler(database)))
 	// Alarm management: manual resolve
-<<<<<<< HEAD
 	mux.Handle("POST /api/v1/alarms/{id}/resolve", audited("alarms.resolve", "alarms.resolve", handlers.ResolveAlarmHandler(database)))
 	mux.Handle("GET /api/v1/audit", audited("audit.read", "audit.read", handlers.AuditEventsHandler(database)))
 	mux.Handle("GET /api/v1/configuration/devices", audited("configuration.devices.read", "configuration.read", handlers.ConfigurationDevicesHandler(database)))
-=======
-	mux.Handle("POST /api/v1/alarms/{id}/resolve", audited("alarms.resolve", handlers.ResolveAlarmHandler(database)))
-	mux.Handle("GET /api/v1/audit", audited("audit.read", handlers.AuditEventsHandler(database)))
-	mux.Handle("GET /api/v1/integrations/opmanager/devices", audited(
-		"integrations.opmanager.devices.read",
-		handlers.OpManagerDevicesHandler(app.opManager),
-	))
-	mux.Handle("GET /api/v1/configuration/devices", audited("configuration.devices.read", handlers.ConfigurationDevicesHandler(database)))
->>>>>>> feat/commercial-nms-adoption
 	mux.Handle("OPTIONS /api/v1/configuration/devices", handlers.RequestLogger(handlers.PreflightHandler()))
 	mux.Handle("GET /api/v1/configuration/plans", audited("configuration.plans.read", "configuration.read", handlers.ConfigurationPlansHandler(database)))
 	mux.Handle("POST /api/v1/configuration/plans", audited("configuration.plans.create", "configuration.draft.create", handlers.ConfigurationPlansHandler(database)))

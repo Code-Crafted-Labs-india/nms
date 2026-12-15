@@ -88,7 +88,34 @@ describe('configuration template workflow', () => {
     fireEvent.click(createButton)
 
     expect(await screen.findByRole('status')).toHaveTextContent('No commands were sent to the device')
-    expect(dashboardApi.createConfigurationTemplatePlan).toHaveBeenCalledWith(template.id, matchingDevice.id)
+    expect(dashboardApi.createConfigurationTemplatePlan).toHaveBeenCalledWith(template.id, matchingDevice.id, {})
+  })
+
+  it('collects safe per-run values for template placeholders', async () => {
+    const parameterizedTemplate = {
+      ...template,
+      commands: ['interface {{PORT}}', 'switchport access vlan {{VLAN_ID}}'],
+    }
+    vi.mocked(dashboardApi.configurationTemplates).mockResolvedValue({ templates: [parameterizedTemplate] })
+    vi.mocked(dashboardApi.createConfigurationTemplatePlan).mockResolvedValue({
+      ...runPlan,
+      commands: ['interface GigabitEthernet1/0/1', 'switchport access vlan 10'],
+    })
+    render(<ConfigurationRunPage canCreatePlan/>)
+
+    const createButton = await screen.findByRole('button', { name: /Create run plan · not sent/i })
+    expect(createButton).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('PORT'), { target: { value: 'GigabitEthernet1/0/1' } })
+    fireEvent.change(screen.getByLabelText('VLAN_ID'), { target: { value: '10' } })
+    expect(createButton).toBeEnabled()
+    fireEvent.click(createButton)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('No commands were sent to the device')
+    expect(dashboardApi.createConfigurationTemplatePlan).toHaveBeenCalledWith(
+      template.id,
+      matchingDevice.id,
+      { PORT: 'GigabitEthernet1/0/1', VLAN_ID: '10' },
+    )
   })
 
   it('blocks plan creation when inventory model or firmware does not match', async () => {

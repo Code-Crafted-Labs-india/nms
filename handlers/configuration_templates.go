@@ -372,8 +372,10 @@ func configurationTemplateVariableNames(commands []string) []string {
 
 func renderConfigurationTemplateCommands(commands []string, values map[string]string) ([]string, error) {
 	variableNames := configurationTemplateVariableNames(commands)
-	if len(values) != len(variableNames) {
-		return nil, fmt.Errorf("provide a value for every template variable and no unrecognized values")
+	for name := range values {
+		if _, ok := slices.BinarySearch(variableNames, name); !ok {
+			return nil, fmt.Errorf("unrecognized template variable %s", name)
+		}
 	}
 	for _, name := range variableNames {
 		value, ok := values[name]
@@ -385,11 +387,6 @@ func renderConfigurationTemplateCommands(commands []string, values map[string]st
 			return nil, fmt.Errorf("value for %s must be 1–128 letters, numbers, dots, underscores, colons, slashes, commas, or hyphens", name)
 		}
 		values[name] = value
-	}
-	for name := range values {
-		if _, ok := slices.BinarySearch(variableNames, name); !ok {
-			return nil, fmt.Errorf("unrecognized template variable %s", name)
-		}
 	}
 	rendered := make([]string, len(commands))
 	for index, command := range commands {

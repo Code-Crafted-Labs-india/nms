@@ -158,17 +158,17 @@ func TestConfigurationTemplatePlanRequiresExactDeviceModelAndVersion(t *testing.
 
 func TestRenderConfigurationTemplateCommands(t *testing.T) {
 	tests := []struct {
-		name       string
-		values     map[string]string
-		want       []string
-		wantErr    string
+		name    string
+		values  map[string]string
+		want    []string
+		wantErr string
 	}{
 		{
 			name:   "substitutes all declared values",
 			values: map[string]string{"PORT": "GigabitEthernet1/0/1", "VLAN_ID": "10"},
 			want:   []string{"interface GigabitEthernet1/0/1", "switchport access vlan 10"},
 		},
-		{name: "rejects missing value", values: map[string]string{"PORT": "eth1"}, wantErr: "every template variable"},
+		{name: "rejects missing value", values: map[string]string{"PORT": "eth1"}, wantErr: "provide a value for template variable VLAN_ID"},
 		{name: "rejects command separators", values: map[string]string{"PORT": "eth1;reload", "VLAN_ID": "10"}, wantErr: "value for PORT"},
 		{name: "rejects unrecognized value", values: map[string]string{"PORT": "eth1", "VLAN_ID": "10", "EXTRA": "x"}, wantErr: "unrecognized"},
 	}

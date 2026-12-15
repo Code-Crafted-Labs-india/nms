@@ -209,7 +209,6 @@ function AuditView() {
   </section>
 }
 
-<<<<<<< HEAD
 function AccessControlView({ permissions, username }: { permissions:string[]; username:string }) {
   const canManageRoles = permissions.includes('roles.manage')
   const canManageUsers = permissions.includes('users.manage')
@@ -810,7 +809,6 @@ export default function App() {
   if(authenticated===null) return <div className="grid min-h-screen place-items-center bg-[#07100f] text-emerald-300"><RefreshCw className="animate-spin"/></div>
   if(!authenticated) return <Login onAuthenticated={current=>{setSession(current);setMonitoringMode(null);setModeState(null);setAuthenticated(true)}}/>
 
-<<<<<<< HEAD
   async function signOut() {
     try {
       await dashboardApi.logout()
@@ -818,17 +816,6 @@ export default function App() {
     }
     catch (err) { setError(err instanceof Error ? err.message : 'Unable to terminate the server session.') }
   }
-=======
-  const nav: {id:View,label:string,icon:React.ReactNode,count?:number}[] = [
-    {id:'overview',label:'Operations',icon:<LayoutDashboard size={18}/>},
-    {id:'topology',label:'Network topology',icon:<Network size={18}/>,count:data.topology.length},
-    {id:'inventory',label:'Fleet inventory',icon:<Server size={18}/>,count:data.overview.monitored},
-    {id:'configuration',label:'Switch configuration',icon:<Settings2 size={18}/>},
-    {id:'alerts',label:'Active alerts',icon:<AlertTriangle size={18}/>,count:data.overview.openAlerts},
-    {id:'audit',label:'Audit events',icon:<ClipboardList size={18}/>},
-    {id:'opmanager',label:'OpManager inventory',icon:<Server size={18}/>},
-  ]
->>>>>>> feat/commercial-nms-adoption
 
   return (
     <div className="min-h-screen bg-[#07100f] text-slate-300">
@@ -899,7 +886,6 @@ export default function App() {
             <p className="text-xs text-slate-600">Last synchronized {formatTime(data.generatedAt)}</p>
           </div>
           {error&&<div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/8 p-3 text-sm text-amber-200"><AlertTriangle size={16}/>{error}</div>}
-<<<<<<< HEAD
           {activeView==='overview'&&hasPermission('dashboard.read')&&<Overview data={data}/>}
           {activeView==='topology'&&hasPermission('dashboard.read')&&<TopologyMap data={data}/>}
           {activeView==='inventory'&&hasPermission('inventory.read')&&<InventoryView key={monitoringMode ?? 'loading'} permissions={session?.permissions??[]}/>}
@@ -909,15 +895,6 @@ export default function App() {
           {activeView==='audit'&&hasPermission('audit.read')&&<AuditView/>}
           {activeView==='access'&&hasPermission('roles.manage')&&hasPermission('users.manage')&&<AccessControlView permissions={session?.permissions??[]} username={session?.username??''}/>}
           </>}
-=======
-          {view==='overview'&&<Overview data={data}/>}
-          {view==='topology'&&<TopologyMap data={data}/>}
-          {view==='inventory'&&<InventoryView key={monitoringMode ?? 'loading'}/>}
-          {view==='configuration'&&<ConfigurationView/>}
-          {view==='alerts'&&<Alerts events={data.events}/>}
-          {view==='audit'&&<AuditView/>}
-          {view==='opmanager'&&<OpManagerInventoryView/>}
->>>>>>> feat/commercial-nms-adoption
         </main>
       </div>
     </div>
