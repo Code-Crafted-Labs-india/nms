@@ -17,21 +17,26 @@ import (
 // ============================================================================
 
 type InventoryDevice struct {
-	ID             int      `json:"id"`
-	Hostname       string   `json:"hostname"`
-	IPAddress      string   `json:"ipAddress"`
-	DeviceType     string   `json:"deviceType"`
-	Location       string   `json:"location"`
-	IsMonitored    bool     `json:"isMonitored"`
-	SnmpVersion    string   `json:"snmpVersion"`
-	CreatedAt      string   `json:"createdAt"`
-	Status         string   `json:"status"` // online | offline | unknown
-	RTTMs          *float64 `json:"rttMs"`
-	PacketLoss     *float64 `json:"packetLoss"`
-	OpenAlarms     int      `json:"openAlarms"`
-	LastPoll       *string  `json:"lastPoll"`
-	UpInterfaces   int      `json:"upInterfaces"`
-	DownInterfaces int      `json:"downInterfaces"`
+	ID              int      `json:"id"`
+	Hostname        string   `json:"hostname"`
+	IPAddress       string   `json:"ipAddress"`
+	DeviceType      string   `json:"deviceType"`
+	Location        string   `json:"location"`
+	AssetTag        string   `json:"assetTag"`
+	SerialNumber    string   `json:"serialNumber"`
+	CpuModel        string   `json:"cpuModel"`
+	FirmwareVersion string   `json:"firmwareVersion"`
+	MemoryTotalKB   *int64   `json:"memoryTotalKb"`
+	IsMonitored     bool     `json:"isMonitored"`
+	SnmpVersion     string   `json:"snmpVersion"`
+	CreatedAt       string   `json:"createdAt"`
+	Status          string   `json:"status"` // online | offline | unknown
+	RTTMs           *float64 `json:"rttMs"`
+	PacketLoss      *float64 `json:"packetLoss"`
+	OpenAlarms      int      `json:"openAlarms"`
+	LastPoll        *string  `json:"lastPoll"`
+	UpInterfaces    int      `json:"upInterfaces"`
+	DownInterfaces  int      `json:"downInterfaces"`
 }
 
 type InventoryResponse struct {
@@ -100,6 +105,11 @@ func InventoryHandler(database *db.DB) http.HandlerFunc {
 				d.ip_address::text,
 				d.device_type,
 				COALESCE(d.location, 'Unassigned'),
+				COALESCE(d.asset_tag, ''),
+				COALESCE(d.serial_number, ''),
+				COALESCE(d.cpu_model, ''),
+				COALESCE(d.firmware_version, ''),
+				d.memory_total_kb,
 				d.is_monitored,
 				d.snmp_version,
 				to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
@@ -125,6 +135,11 @@ func InventoryHandler(database *db.DB) http.HandlerFunc {
 				SELECT COUNT(*) AS open_count
 				FROM network_events
 				WHERE device_id = d.id AND resolved = FALSE
+				  AND (suppressed_until IS NULL OR suppressed_until <= NOW())
+				  AND NOT EXISTS (
+				    SELECT 1 FROM alarm_maintenance_windows w
+				    WHERE w.device_id=d.id AND NOW() BETWEEN w.starts_at AND w.ends_at
+				  )
 			) alm ON TRUE
 			LEFT JOIN LATERAL (
 				SELECT
@@ -156,7 +171,9 @@ func InventoryHandler(database *db.DB) http.HandlerFunc {
 			var openAlarms int
 			if err := rows.Scan(
 				&item.ID, &item.Hostname, &item.IPAddress, &item.DeviceType,
-				&item.Location, &item.IsMonitored, &item.SnmpVersion, &item.CreatedAt,
+				&item.Location, &item.AssetTag, &item.SerialNumber, &item.CpuModel,
+				&item.FirmwareVersion, &item.MemoryTotalKB,
+				&item.IsMonitored, &item.SnmpVersion, &item.CreatedAt,
 				&item.Status, &item.RTTMs, &item.PacketLoss, &openAlarms,
 				&item.LastPoll, &item.UpInterfaces, &item.DownInterfaces,
 			); err != nil {
@@ -214,25 +231,37 @@ type DeviceInterface struct {
 }
 
 type DeviceAlarm struct {
-	ID         int     `json:"id"`
-	Time       string  `json:"time"`
-	Severity   string  `json:"severity"`
-	EventType  string  `json:"eventType"`
-	Message    string  `json:"message"`
-	Resolved   bool    `json:"resolved"`
-	ResolvedAt *string `json:"resolvedAt"`
+	ID                int     `json:"id"`
+	Time              string  `json:"time"`
+	Severity          string  `json:"severity"`
+	EventType         string  `json:"eventType"`
+	Message           string  `json:"message"`
+	Resolved          bool    `json:"resolved"`
+	ResolvedAt        *string `json:"resolvedAt"`
+	ResolutionNote    *string `json:"resolutionNote"`
+	Acknowledged      bool    `json:"acknowledged"`
+	AcknowledgedAt    *string `json:"acknowledgedAt"`
+	AcknowledgedBy    *string `json:"acknowledgedBy"`
+	SuppressedUntil   *string `json:"suppressedUntil"`
+	SuppressionReason *string `json:"suppressionReason"`
+	AssignedTo        *string `json:"assignedTo"`
 }
 
 type DeviceDetail struct {
 	// Identity
-	ID          int    `json:"id"`
-	Hostname    string `json:"hostname"`
-	IPAddress   string `json:"ipAddress"`
-	DeviceType  string `json:"deviceType"`
-	Location    string `json:"location"`
-	IsMonitored bool   `json:"isMonitored"`
-	SnmpVersion string `json:"snmpVersion"`
-	CreatedAt   string `json:"createdAt"`
+	ID              int    `json:"id"`
+	Hostname        string `json:"hostname"`
+	IPAddress       string `json:"ipAddress"`
+	DeviceType      string `json:"deviceType"`
+	Location        string `json:"location"`
+	AssetTag        string `json:"assetTag"`
+	SerialNumber    string `json:"serialNumber"`
+	CpuModel        string `json:"cpuModel"`
+	FirmwareVersion string `json:"firmwareVersion"`
+	MemoryTotalKB   *int64 `json:"memoryTotalKb"`
+	IsMonitored     bool   `json:"isMonitored"`
+	SnmpVersion     string `json:"snmpVersion"`
+	CreatedAt       string `json:"createdAt"`
 
 	// Reachability
 	Status     string   `json:"status"`
@@ -243,6 +272,7 @@ type DeviceDetail struct {
 	// Resource summary (latest values)
 	CPUUtilization    *float64 `json:"cpuUtilization"`
 	MemoryUtilization *float64 `json:"memoryUtilization"`
+	HealthObservedAt  *string  `json:"healthObservedAt"`
 
 	// Current alarms (unresolved)
 	OpenAlarmCount int           `json:"openAlarmCount"`
@@ -267,11 +297,22 @@ func DeviceDetailHandler(database *db.DB) http.HandlerFunc {
 		err := database.Pool.QueryRow(ctx, fmt.Sprintf(`
 			SELECT id, hostname, ip_address::text, device_type,
 			       COALESCE(location, 'Unassigned'), is_monitored, snmp_version,
-			       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+			       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			       COALESCE(asset_tag, ''), COALESCE(serial_number, ''),
+			       COALESCE(cpu_model, ''),
+			       COALESCE(firmware_version,
+			         (SELECT \"sysDescr\" FROM snmp_device_health
+			          WHERE NULLIF(agent_host, '')::inet = d.ip_address
+			            AND \"sysDescr\" IS NOT NULL
+			          ORDER BY time DESC LIMIT 1),
+			         ''),
+			       memory_total_kb
 			FROM devices d WHERE id = $1 AND %s
 		`, deviceModePredicate("d")), idStr).Scan(
 			&detail.ID, &detail.Hostname, &detail.IPAddress, &detail.DeviceType,
 			&detail.Location, &detail.IsMonitored, &detail.SnmpVersion, &detail.CreatedAt,
+			&detail.AssetTag, &detail.SerialNumber, &detail.CpuModel,
+			&detail.FirmwareVersion, &detail.MemoryTotalKB,
 		)
 		if err != nil {
 			jsonResponse(w, http.StatusNotFound, map[string]string{"error": "device not found"})
@@ -299,23 +340,40 @@ func DeviceDetailHandler(database *db.DB) http.HandlerFunc {
 		// --- CPU / Memory (latest from snmp_device_health) ---
 		_ = database.Pool.QueryRow(ctx, `
 			SELECT
-				COALESCE(100.0 - cpu_idle, cpu_load_1 * 25.0),
-				COALESCE(100.0 * (mem_total_kb - mem_available_kb) / NULLIF(mem_total_kb, 0))
+				COALESCE(cpu_load_1, 100.0 - cpu_idle),
+				COALESCE(
+					CASE WHEN mem_used_bytes IS NOT NULL AND mem_free_bytes IS NOT NULL
+					     THEN 100.0 * mem_used_bytes / NULLIF(mem_used_bytes + mem_free_bytes, 0)
+					     ELSE 100.0 * (mem_total_kb - mem_available_kb) / NULLIF(mem_total_kb, 0)
+					END
+				),
+				to_char(h.time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 			FROM snmp_device_health h
 			JOIN devices d ON d.ip_address = NULLIF(h.agent_host, '')::inet
 			WHERE d.id = $1
 			ORDER BY h.time DESC LIMIT 1
-		`, detail.ID).Scan(&detail.CPUUtilization, &detail.MemoryUtilization)
+		`, detail.ID).Scan(&detail.CPUUtilization, &detail.MemoryUtilization, &detail.HealthObservedAt)
 
 		// --- Open alarm count ---
 		_ = database.Pool.QueryRow(ctx, `
-			SELECT COUNT(*) FROM network_events WHERE device_id = $1 AND resolved = FALSE
+			SELECT COUNT(*) FROM network_events
+			WHERE device_id = $1 AND resolved = FALSE
+			  AND (suppressed_until IS NULL OR suppressed_until <= NOW())
+			  AND NOT EXISTS (
+			    SELECT 1 FROM alarm_maintenance_windows w
+			    WHERE w.device_id=$1 AND NOW() BETWEEN w.starts_at AND w.ends_at
+			  )
 		`, detail.ID).Scan(&detail.OpenAlarmCount)
 
 		// --- Recent alarms (last 50, including resolved) ---
 		alarmRows, err := database.Pool.Query(ctx, `
 			SELECT id, time, severity, event_type, COALESCE(message, ''), resolved,
-			       to_char(resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+			       to_char(resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			       resolution_note, acknowledged,
+			       to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			       acknowledged_by,
+			       to_char(suppressed_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			       suppression_reason, assigned_to
 			FROM network_events
 			WHERE device_id = $1
 			ORDER BY time DESC LIMIT 50
@@ -325,7 +383,12 @@ func DeviceDetailHandler(database *db.DB) http.HandlerFunc {
 			for alarmRows.Next() {
 				var a DeviceAlarm
 				var t time.Time
-				if err := alarmRows.Scan(&a.ID, &t, &a.Severity, &a.EventType, &a.Message, &a.Resolved, &a.ResolvedAt); err == nil {
+				if err := alarmRows.Scan(
+					&a.ID, &t, &a.Severity, &a.EventType, &a.Message, &a.Resolved,
+					&a.ResolvedAt, &a.ResolutionNote, &a.Acknowledged,
+					&a.AcknowledgedAt, &a.AcknowledgedBy, &a.SuppressedUntil, &a.SuppressionReason,
+					&a.AssignedTo,
+				); err == nil {
 					a.Time = t.UTC().Format(time.RFC3339)
 					detail.Alarms = append(detail.Alarms, a)
 				}
@@ -424,6 +487,177 @@ func DeviceDetailHandler(database *db.DB) http.HandlerFunc {
 }
 
 // ============================================================================
+// INTERFACE HISTORY — GET /api/v1/devices/{id}/interface-history
+// Returns derived utilization and error/discard deltas for a single IF-MIB index.
+// ============================================================================
+
+type InterfaceHistoryPoint struct {
+	Time       string   `json:"time"`
+	RxBps      *float64 `json:"rxBps"`
+	TxBps      *float64 `json:"txBps"`
+	RxUtilPct  *float64 `json:"rxUtilizationPct"`
+	TxUtilPct  *float64 `json:"txUtilizationPct"`
+	RxErrors   *int64   `json:"rxErrorsDelta"`
+	TxErrors   *int64   `json:"txErrorsDelta"`
+	RxDiscards *int64   `json:"rxDiscardsDelta"`
+	TxDiscards *int64   `json:"txDiscardsDelta"`
+}
+
+type InterfaceHistoryResponse struct {
+	IfIndex int                     `json:"ifIndex"`
+	IfDescr string                  `json:"ifDescr"`
+	Minutes int                     `json:"minutes"`
+	Points  []InterfaceHistoryPoint `json:"points"`
+}
+
+func InterfaceHistoryHandler(database *db.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		ifIndex, err := strconv.Atoi(r.URL.Query().Get("if_index"))
+		if idStr == "" || err != nil || ifIndex < 1 {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "valid device ID and if_index are required"})
+			return
+		}
+		minutes, err := strconv.Atoi(r.URL.Query().Get("minutes"))
+		if err != nil || minutes <= 0 {
+			minutes = 60
+		}
+		if minutes > 1440 {
+			minutes = 1440
+		}
+
+		var address, descr string
+		err = database.Pool.QueryRow(r.Context(), `
+			SELECT d.ip_address::text,
+			       COALESCE(NULLIF(p."ifDescr", ''),
+			         'Interface ' || $2::text)
+			FROM devices d
+			LEFT JOIN LATERAL (
+				SELECT "ifDescr"
+				FROM interface_performance_metrics
+				WHERE agent_host = d.ip_address::text
+				  AND "ifIndex" = $2
+				ORDER BY time DESC LIMIT 1
+			) p ON TRUE
+			WHERE d.id = $1
+			  AND `+deviceModePredicate("d")+`
+		`, idStr, ifIndex).Scan(&address, &descr)
+		if err != nil {
+			jsonResponse(w, http.StatusNotFound, map[string]string{"error": "device or interface not found"})
+			return
+		}
+
+		rows, err := database.Pool.Query(r.Context(), `
+			WITH ordered AS (
+				SELECT time,
+				       COALESCE(NULLIF("ifHighSpeed", 0)::BIGINT * 1000000,
+				        NULLIF("ifSpeed", 0)::BIGINT) AS speed_bps,
+				       "ifHCInOctets" AS rx64, "ifHCOutOctets" AS tx64,
+				       "ifInOctets"::NUMERIC AS rx32, "ifOutOctets"::NUMERIC AS tx32,
+				       COALESCE("ifInErrors", 0)::NUMERIC AS rx_errors,
+				       COALESCE("ifOutErrors", 0)::NUMERIC AS tx_errors,
+				       COALESCE("ifInDiscards", 0)::NUMERIC AS rx_discards,
+				       COALESCE("ifOutDiscards", 0)::NUMERIC AS tx_discards,
+				       LAG(time) OVER (ORDER BY time) AS prev_time,
+				       LAG("ifHCInOctets") OVER (ORDER BY time) AS prev_rx64,
+				       LAG("ifHCOutOctets") OVER (ORDER BY time) AS prev_tx64,
+				       LAG("ifInOctets") OVER (ORDER BY time) AS prev_rx32,
+				       LAG("ifOutOctets") OVER (ORDER BY time) AS prev_tx32,
+				       LAG("ifInErrors") OVER (ORDER BY time) AS prev_rx_errors,
+				       LAG("ifOutErrors") OVER (ORDER BY time) AS prev_tx_errors,
+				       LAG("ifInDiscards") OVER (ORDER BY time) AS prev_rx_discards,
+				       LAG("ifOutDiscards") OVER (ORDER BY time) AS prev_tx_discards
+				FROM interface_performance_metrics
+				WHERE agent_host = $1 AND "ifIndex" = $2
+				  AND time >= NOW() - ($3 * INTERVAL '1 minute')
+			), deltas AS (
+				SELECT *,
+				       EXTRACT(EPOCH FROM (time - prev_time)) AS elapsed_seconds,
+				       CASE
+				         WHEN prev_time IS NULL OR time <= prev_time THEN NULL
+				         WHEN rx64 IS NOT NULL AND prev_rx64 IS NOT NULL AND rx64 >= prev_rx64 THEN rx64 - prev_rx64
+				         WHEN rx64 IS NULL AND prev_rx64 IS NULL AND rx32 IS NOT NULL AND prev_rx32 IS NOT NULL AND rx32 >= prev_rx32 THEN rx32 - prev_rx32
+				         WHEN rx64 IS NULL AND prev_rx64 IS NULL AND rx32 IS NOT NULL AND prev_rx32 IS NOT NULL
+				              AND prev_rx32 >= 3865470566 AND rx32 <= 429496729 THEN 4294967296 - prev_rx32 + rx32
+				         ELSE NULL
+				       END AS rx_delta,
+				       CASE
+				         WHEN prev_time IS NULL OR time <= prev_time THEN NULL
+				         WHEN tx64 IS NOT NULL AND prev_tx64 IS NOT NULL AND tx64 >= prev_tx64 THEN tx64 - prev_tx64
+				         WHEN tx64 IS NULL AND prev_tx64 IS NULL AND tx32 IS NOT NULL AND prev_tx32 IS NOT NULL AND tx32 >= prev_tx32 THEN tx32 - prev_tx32
+				         WHEN tx64 IS NULL AND prev_tx64 IS NULL AND tx32 IS NOT NULL AND prev_tx32 IS NOT NULL
+				              AND prev_tx32 >= 3865470566 AND tx32 <= 429496729 THEN 4294967296 - prev_tx32 + tx32
+				         ELSE NULL
+				       END AS tx_delta
+				FROM ordered
+			)
+			SELECT time, speed_bps, rx_delta, tx_delta,
+			       rx_errors, prev_rx_errors, tx_errors, prev_tx_errors,
+			       rx_discards, prev_rx_discards, tx_discards, prev_tx_discards,
+			       elapsed_seconds
+			FROM deltas
+			ORDER BY time
+		`, address, ifIndex, minutes)
+		if err != nil {
+			jsonResponse(w, http.StatusInternalServerError, map[string]string{"error": "interface history query failed"})
+			return
+		}
+		defer rows.Close()
+
+		response := InterfaceHistoryResponse{IfIndex: ifIndex, IfDescr: descr, Minutes: minutes, Points: []InterfaceHistoryPoint{}}
+		for rows.Next() {
+			var point InterfaceHistoryPoint
+			var at time.Time
+			var speed *int64
+			var rxDelta, txDelta *float64
+			var rxErrors, prevRxErrors, txErrors, prevTxErrors, rxDiscards, prevRxDiscards, txDiscards, prevTxDiscards *float64
+			var elapsed *float64
+			if err := rows.Scan(&at, &speed, &rxDelta, &txDelta,
+				&rxErrors, &prevRxErrors, &txErrors, &prevTxErrors,
+				&rxDiscards, &prevRxDiscards, &txDiscards, &prevTxDiscards, &elapsed); err != nil {
+				jsonResponse(w, http.StatusInternalServerError, map[string]string{"error": "interface history row scan failed"})
+				return
+			}
+			point.Time = at.UTC().Format(time.RFC3339)
+			if elapsed != nil && rxDelta != nil && *elapsed >= 1 && *elapsed <= 300 {
+				rxBps := *rxDelta * 8 / *elapsed
+				point.RxBps = &rxBps
+				if speed != nil && *speed > 0 {
+					util := 100 * rxBps / float64(*speed)
+					point.RxUtilPct = &util
+				}
+			}
+			if elapsed != nil && txDelta != nil && *elapsed >= 1 && *elapsed <= 300 {
+				txBps := *txDelta * 8 / *elapsed
+				point.TxBps = &txBps
+				if speed != nil && *speed > 0 {
+					util := 100 * txBps / float64(*speed)
+					point.TxUtilPct = &util
+				}
+			}
+			if rxErrors != nil && prevRxErrors != nil && *rxErrors >= *prevRxErrors {
+				delta := int64(*rxErrors - *prevRxErrors)
+				point.RxErrors = &delta
+			}
+			if txErrors != nil && prevTxErrors != nil && *txErrors >= *prevTxErrors {
+				delta := int64(*txErrors - *prevTxErrors)
+				point.TxErrors = &delta
+			}
+			if rxDiscards != nil && prevRxDiscards != nil && *rxDiscards >= *prevRxDiscards {
+				delta := int64(*rxDiscards - *prevRxDiscards)
+				point.RxDiscards = &delta
+			}
+			if txDiscards != nil && prevTxDiscards != nil && *txDiscards >= *prevTxDiscards {
+				delta := int64(*txDiscards - *prevTxDiscards)
+				point.TxDiscards = &delta
+			}
+			response.Points = append(response.Points, point)
+		}
+		writeJSON(w, http.StatusOK, response)
+	}
+}
+
+// ============================================================================
 // RESOLVE ALARM HANDLER — POST /api/v1/alarms/{id}/resolve
 // Manually resolves an alarm row by its database ID.
 // ============================================================================
@@ -445,9 +679,9 @@ func ResolveAlarmHandler(database *db.DB) http.HandlerFunc {
 
 		tag, err := database.Pool.Exec(ctx, `
 			UPDATE network_events
-			SET resolved = TRUE, resolved_at = NOW()
+			SET resolved = TRUE, resolved_at = NOW(), resolution_note = NULLIF($2, '')
 			WHERE id = $1 AND resolved = FALSE
-		`, idStr)
+		`, idStr, body.Note)
 		if err != nil {
 			jsonResponse(w, http.StatusInternalServerError, map[string]string{"error": "resolve query failed"})
 			return
@@ -458,5 +692,84 @@ func ResolveAlarmHandler(database *db.DB) http.HandlerFunc {
 		}
 
 		jsonResponse(w, http.StatusOK, map[string]string{"status": "resolved"})
+	}
+}
+
+func alarmActor(r *http.Request) string {
+	if sess, ok := r.Context().Value(sessionContextKey{}).(session); ok && sess.Actor != "" {
+		return sess.Actor
+	}
+	return "unknown"
+}
+
+// AcknowledgeAlarmHandler records that an operator has reviewed an unresolved alarm.
+func AcknowledgeAlarmHandler(database *db.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		if idStr == "" {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "alarm ID required"})
+			return
+		}
+		var body struct {
+			Note string `json:"note"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		actor := alarmActor(r)
+		tag, err := database.Pool.Exec(r.Context(), `
+			UPDATE network_events
+			SET acknowledged = TRUE, acknowledged_at = NOW(), acknowledged_by = $2
+			WHERE id = $1 AND resolved = FALSE
+		`, idStr, actor)
+		if err != nil {
+			jsonResponse(w, http.StatusInternalServerError, map[string]string{"error": "acknowledge query failed"})
+			return
+		}
+		if tag.RowsAffected() == 0 {
+			jsonResponse(w, http.StatusNotFound, map[string]string{"error": "alarm not found or already resolved"})
+			return
+		}
+		jsonResponse(w, http.StatusOK, map[string]string{"status": "acknowledged"})
+	}
+}
+
+// SuppressAlarmHandler hides an unresolved alarm from active views until the requested expiry.
+func SuppressAlarmHandler(database *db.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		if idStr == "" {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "alarm ID required"})
+			return
+		}
+		var body struct {
+			Minutes int    `json:"minutes"`
+			Reason  string `json:"reason"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "invalid suppression request"})
+			return
+		}
+		if body.Minutes < 1 || body.Minutes > 10080 {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "minutes must be between 1 and 10080"})
+			return
+		}
+		if len(body.Reason) > 500 {
+			jsonResponse(w, http.StatusBadRequest, map[string]string{"error": "reason must be 500 characters or fewer"})
+			return
+		}
+		tag, err := database.Pool.Exec(r.Context(), `
+			UPDATE network_events
+			SET suppressed_until = NOW() + ($2 * INTERVAL '1 minute'),
+			    suppression_reason = NULLIF($3, '')
+			WHERE id = $1 AND resolved = FALSE
+		`, idStr, body.Minutes, body.Reason)
+		if err != nil {
+			jsonResponse(w, http.StatusInternalServerError, map[string]string{"error": "suppression query failed"})
+			return
+		}
+		if tag.RowsAffected() == 0 {
+			jsonResponse(w, http.StatusNotFound, map[string]string{"error": "alarm not found or already resolved"})
+			return
+		}
+		jsonResponse(w, http.StatusOK, map[string]string{"status": "suppressed"})
 	}
 }

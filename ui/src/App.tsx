@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  Activity, AlertTriangle, Bell, CheckCircle, ChevronLeft, ChevronRight, ClipboardList,
+  Activity, AlertTriangle, Bell, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList,
   CircleCheck, Cpu, Filter, LayoutDashboard, LockKeyhole, LogOut,
   MemoryStick, Network, Plus, Radio, RefreshCw, Search,
   Server, ShieldCheck, Wifi, WifiOff, X, Zap, ShieldAlert, Save,
@@ -11,13 +11,13 @@ import {
   ApiError, dashboardApi,
   type AuthPermission, type AuthRole, type AuthSession, type AuthUser,
   type DashboardData, type MetricPoint,
-  type InventoryDevice, type DeviceDetail, type DeviceAlarm, type DeviceInterface,
+  type InventoryDevice, type DeviceDetail, type DeviceAlarm, type DeviceInterface, type InterfaceHistory,
   type DeviceModel, type DevicePayload, type AuditEvent, type MonitoringMode, type MonitoringModeState,
-  type RolePayload,
+  type RolePayload, type NotificationPolicy, type MaintenanceWindow,
 } from './api'
 import { ConfigurationRunPage, ConfigurationTemplatesPage } from './configuration'
 
-type View = 'overview' | 'topology' | 'alerts' | 'inventory' | 'configurationTemplates' | 'configurationRun' | 'audit' | 'access'
+type View = 'overview' | 'topology' | 'alerts' | 'inventory' | 'configurationTemplates' | 'configurationRun' | 'notifications' | 'audit' | 'access'
 const emptyDashboard: DashboardData = {
   generatedAt: '', overview: { monitored: 0, online: 0, offline: 0, openAlerts: 0 },
   devices: [], events: [], latency: [], cpu: [], memory: [], topology: [],
@@ -76,16 +76,25 @@ function MetricCard({ title, icon, points, color, suffix }: { title:string, icon
 
 // ────────────────────────── DEVICE TABLE ──────────────────────────
 function DeviceTable({ devices }: { devices: DashboardData['devices'] }) {
-  return <section className="panel mt-4 overflow-hidden"><header className="flex items-center justify-between border-b border-white/7 px-5 py-4"><div><p className="label">Asset status</p><h2 className="mt-1 font-semibold text-white">Managed infrastructure</h2></div><Network className="text-slate-500" size={20}/></header><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-black/10 text-[11px] uppercase tracking-wider text-slate-500"><tr><th>Asset</th><th>Address</th><th>Role</th><th>Location</th><th>Latency</th><th>Status</th></tr></thead><tbody>{devices.map(device=><tr key={device.id} className="border-t border-white/[.055]"><td><div className="font-medium text-slate-200">{device.hostname}</div></td><td className="font-mono text-xs text-slate-400">{device.ipAddress}</td><td>{device.type}</td><td>{device.location}</td><td>{device.rttMs == null ? '—' : `${device.rttMs.toFixed(1)} ms`}</td><td><span className={`status ${device.status === 'online' ? 'status-up':'status-down'}`}><span className="size-1.5 rounded-full bg-current"/>{device.status}</span></td></tr>)}</tbody></table>{!devices.length && <div className="p-10 text-center text-sm text-slate-500">No managed assets returned by the telemetry service.</div>}</div></section>
+  return <section className="panel overflow-hidden"><header className="flex items-center justify-between border-b border-white/7 px-5 py-4"><div><p className="label">Asset status</p><h2 className="mt-1 font-semibold text-white">Managed infrastructure</h2></div><Network className="text-slate-500" size={20}/></header><div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-black/10 text-[11px] uppercase tracking-wider text-slate-500"><tr><th>Asset</th><th>Address</th><th>Role</th><th>Location</th><th>Latency</th><th>Status</th></tr></thead><tbody>{devices.map(device=><tr key={device.id} className="border-t border-white/[.055]"><td><div className="font-medium text-slate-200">{device.hostname}</div></td><td className="font-mono text-xs text-slate-400">{device.ipAddress}</td><td>{device.type}</td><td>{device.location}</td><td>{device.rttMs == null ? '—' : `${device.rttMs.toFixed(1)} ms`}</td><td><span className={`status ${device.status === 'online' ? 'status-up':'status-down'}`}><span className="size-1.5 rounded-full bg-current"/>{device.status}</span></td></tr>)}</tbody></table>{!devices.length && <div className="p-10 text-center text-sm text-slate-500">No managed assets returned by the telemetry service.</div>}</div></section>
 }
 
 // ────────────────────────── TOPOLOGY ──────────────────────────
-function TopologyMap({ data }: { data: DashboardData }) {
+export function TopologyMap({ data }: { data: DashboardData }) {
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [selectedNode, setSelectedNode] = useState<string|null>(null)
+  const [zoom, setZoom] = useState(1)
   const devicesByName = useMemo(() => new Map(data.devices.map(device => [device.hostname, device])), [data.devices])
+  const linkCountByName = useMemo(() => {
+    const counts = new Map<string,number>()
+    data.topology.forEach(edge => {
+      counts.set(edge.source,(counts.get(edge.source)??0)+1)
+      if(edge.target!==edge.source) counts.set(edge.target,(counts.get(edge.target)??0)+1)
+    })
+    return counts
+  },[data.topology])
   const allNodes = useMemo(() => {
     const names = new Set(data.devices.map(device => device.hostname))
     data.topology.forEach(edge => { names.add(edge.source); names.add(edge.target) })
@@ -122,9 +131,17 @@ function TopologyMap({ data }: { data: DashboardData }) {
     <article className="panel min-w-0 overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/7 px-5 py-4"><div><p className="label">Network topology</p><h2 className="mt-1 font-semibold text-white">Device interconnection map</h2><p className="mt-1 text-xs text-slate-500">Role lanes, search and filters keep larger inventories navigable.</p></div><div className="flex gap-4 text-xs"><span className="flex items-center gap-2 text-slate-400"><i className="size-2 rounded-full bg-emerald-400"/>Online</span><span className="flex items-center gap-2 text-slate-400"><i className="size-2 rounded-full bg-rose-400"/>Down</span><span className="flex items-center gap-2 text-slate-400"><i className="size-2 rounded-full bg-slate-500"/>Unknown</span></div></header>
       <div className="grid gap-2 border-b border-white/7 p-4 sm:grid-cols-[minmax(180px,1fr)_150px_150px]"><label className="relative"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"/><input aria-label="Search topology" className={`${selectClass} w-full pl-9`} placeholder="Find device, IP or location" value={search} onChange={event=>setSearch(event.target.value)}/></label><select aria-label="Filter topology by role" className={selectClass} value={typeFilter} onChange={event=>setTypeFilter(event.target.value)}><option value="all">All roles</option>{types.map(type=><option key={type} value={type}>{type}</option>)}</select><select aria-label="Filter topology by status" className={selectClass} value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="online">Online</option><option value="offline">Down</option><option value="unknown">Unknown</option></select></div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/7 px-4 py-2 text-[11px] text-slate-500"><span>Showing {nodes.length} of {allNodes.length} devices · {visibleEdges.length} visible links</span><span>Scroll the map to inspect all devices</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/7 px-4 py-2 text-[11px] text-slate-500">
+        <span>Showing {nodes.length} of {allNodes.length} devices · {visibleEdges.length} visible links</span>
+        <div className="flex items-center gap-2" aria-label="Topology zoom controls">
+          <button type="button" aria-label="Zoom out topology" title="Zoom out" disabled={zoom<=0.5} onClick={()=>setZoom(current=>Math.max(0.5,Math.round((current-0.1)*10)/10))} className="grid size-7 place-items-center rounded border border-white/10 text-slate-300 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6ff8a] disabled:opacity-40">−</button>
+          <span aria-live="polite" className="min-w-12 text-center tabular-nums">{Math.round(zoom*100)}%</span>
+          <button type="button" aria-label="Zoom in topology" title="Zoom in" disabled={zoom>=2.5} onClick={()=>setZoom(current=>Math.min(2.5,Math.round((current+0.1)*10)/10))} className="grid size-7 place-items-center rounded border border-white/10 text-slate-300 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6ff8a] disabled:opacity-40">+</button>
+          <button type="button" onClick={()=>setZoom(1)} disabled={zoom===1} className="rounded border border-white/10 px-2 py-1 text-slate-400 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d6ff8a] disabled:opacity-40">Reset</button>
+        </div>
+      </div>
       <div className="max-h-[72vh] min-h-[480px] overflow-auto bg-[radial-gradient(circle_at_center,rgba(52,211,153,.045),transparent_48%)] p-3">
-        {nodes.length ? <svg width={canvasWidth} height={canvasHeight} viewBox={`0 0 ${canvasWidth} ${canvasHeight}`} role="img" aria-label={`Network topology showing ${nodes.length} devices and ${visibleEdges.length} links`}>
+        {nodes.length ? <svg width={Math.round(canvasWidth*zoom)} height={Math.round(canvasHeight*zoom)} viewBox={`0 0 ${canvasWidth} ${canvasHeight}`} role="img" aria-label={`Network topology showing ${nodes.length} devices and ${visibleEdges.length} links at ${Math.round(zoom*100)} percent zoom`}>
           <defs><pattern id="topologyGrid" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="rgba(148,163,184,.10)"/></pattern></defs>
           <rect width={canvasWidth} height={canvasHeight} fill="url(#topologyGrid)"/>
           {types.map((type, column)=><g key={type}><text x={110+column*220} y="28" textAnchor="middle" fill="#94a3b8" fontSize="12" fontWeight="700" letterSpacing="1">{type.toUpperCase()}</text><line x1={110+column*220} y1="42" x2={110+column*220} y2={canvasHeight-24} stroke="rgba(148,163,184,.08)" strokeDasharray="3 7"/></g>)}
@@ -137,7 +154,7 @@ function TopologyMap({ data }: { data: DashboardData }) {
           })}
           {nodes.map(node => {
             const point = positions.get(node.name)!, color = statusColor(node.device?.status), isSelected = selectedNode === node.name
-            const degree = data.topology.filter(edge => edge.source === node.name || edge.target === node.name).length
+            const degree = linkCountByName.get(node.name)??0
             return <g key={node.name} transform={`translate(${point.x} ${point.y})`} tabIndex={0} role="button" aria-label={`${node.name}, ${node.device?.status || 'unknown'}, ${degree} links`} onClick={()=>setSelectedNode(isSelected ? null : node.name)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setSelectedNode(isSelected ? null : node.name)}}} className="cursor-pointer outline-none">
               <rect x="-86" y="-29" width="172" height="58" rx="10" fill="#0d1917" stroke={isSelected ? '#d6ff8a' : color} strokeWidth={isSelected ? 2.5 : 1.5}/><circle cx="-69" cy="0" r="6" fill={color}/>
               <text x="-57" y="-3" fill="#e2e8f0" fontSize="12" fontWeight="600">{node.name.length > 20 ? `${node.name.slice(0,19)}…` : node.name}</text><text x="-57" y="15" fill="#64748b" fontSize="10">{node.device?.ipAddress || 'Unmanaged'} · {degree} links</text>
@@ -157,17 +174,261 @@ function TopologyMap({ data }: { data: DashboardData }) {
 }
 
 // ────────────────────────── OVERVIEW ──────────────────────────
-function Overview({ data }: { data: DashboardData }) {
-  const latency = useMemo(() => data.latency.slice(-80), [data.latency])
+const defaultDashboardWidgets = ['summary','latency','posture','resources','devices'] as const
+type DashboardWidgetId = typeof defaultDashboardWidgets[number]
+const defaultDashboardWidgetList:DashboardWidgetId[] = [...defaultDashboardWidgets]
+const dashboardWidgetLabels: Record<DashboardWidgetId,string> = {
+  summary:'Fleet summary',
+  latency:'Network latency',
+  posture:'Fleet posture',
+  resources:'CPU and memory',
+  devices:'Managed infrastructure',
+}
+
+function DashboardSummary({ data }: { data:DashboardData }) {
   const health = data.overview.monitored ? Math.round(data.overview.online / data.overview.monitored * 100) : 0
-  return <><section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat label="Monitored assets" value={data.overview.monitored} detail="Inventory under active supervision" icon={<Server size={19}/>} tone="sky" /><Stat label="Operational" value={data.overview.online} detail={`${health}% fleet availability`} icon={<Wifi size={19}/>} /><Stat label="Unreachable" value={data.overview.offline} detail="No response within five minutes" icon={<WifiOff size={19}/>} tone="rose" /><Stat label="Open alerts" value={data.overview.openAlerts} detail="Unresolved operational events" icon={<Bell size={19}/>} tone="amber" /></section>
-    <section className="mt-4 grid gap-4 xl:grid-cols-[1.6fr_1fr]"><article className="panel p-5"><header className="flex items-center justify-between"><div><p className="label">Network latency</p><h2 className="mt-1 font-semibold text-white">Response time · last 30 minutes</h2></div><div className="flex items-center gap-2 text-xs text-emerald-300"><span className="size-2 rounded-full bg-emerald-400"/> Live</div></header><div className="mt-5"><Sparkline points={latency}/></div></article><article className="panel p-5"><p className="label">Fleet posture</p><div className="mt-5 flex items-center gap-6"><div className="relative grid size-28 shrink-0 place-items-center rounded-full" style={{background:`conic-gradient(#34d399 ${health}%, #25302e 0)`}}><div className="grid size-20 place-items-center rounded-full bg-[#0d1817]"><span className="text-2xl font-semibold text-white">{health}%</span></div></div><div className="w-full space-y-3 text-sm"><div className="flex justify-between text-slate-400"><span>Operational</span><strong className="text-emerald-300">{data.overview.online}</strong></div><div className="h-px bg-white/8"/><div className="flex justify-between text-slate-400"><span>Unreachable</span><strong className="text-rose-300">{data.overview.offline}</strong></div><div className="h-px bg-white/8"/><div className="flex justify-between text-slate-400"><span>Unclassified</span><strong className="text-slate-200">{Math.max(data.overview.monitored-data.overview.online-data.overview.offline,0)}</strong></div></div></div></article></section>
-    <section className="mt-4 grid gap-4 xl:grid-cols-2"><MetricCard title="CPU utilization" icon={<Cpu size={17}/>} points={data.cpu} color="#38bdf8" suffix="%" /><MetricCard title="Memory utilization" icon={<MemoryStick size={17}/>} points={data.memory} color="#a78bfa" suffix="%" /></section><DeviceTable devices={data.devices.slice(0, 6)} /></>
+  return <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <Stat label="Monitored assets" value={data.overview.monitored} detail="Inventory under active supervision" icon={<Server size={19}/>} tone="sky"/>
+    <Stat label="Operational" value={data.overview.online} detail={`${health}% fleet availability`} icon={<Wifi size={19}/>}/>
+    <Stat label="Unreachable" value={data.overview.offline} detail="No response within five minutes" icon={<WifiOff size={19}/>} tone="rose"/>
+    <Stat label="Open alerts" value={data.overview.openAlerts} detail="Unresolved operational events" icon={<Bell size={19}/>} tone="amber"/>
+  </section>
+}
+
+function NetworkLatencyWidget({ points }: { points:MetricPoint[] }) {
+  return <article className="panel p-5">
+    <header className="flex items-center justify-between">
+      <div><p className="label">Network latency</p><h2 className="mt-1 font-semibold text-white">Response time · last 30 minutes</h2></div>
+      <div className="flex items-center gap-2 text-xs text-emerald-300"><span className="size-2 rounded-full bg-emerald-400"/>Live</div>
+    </header>
+    <div className="mt-5"><Sparkline points={points}/></div>
+  </article>
+}
+
+function FleetPostureWidget({ data }: { data:DashboardData }) {
+  const health = data.overview.monitored ? Math.round(data.overview.online / data.overview.monitored * 100) : 0
+  return <article className="panel p-5">
+    <p className="label">Fleet posture</p>
+    <div className="mt-5 flex items-center gap-6">
+      <div className="relative grid size-28 shrink-0 place-items-center rounded-full" style={{background:`conic-gradient(#34d399 ${health}%, #25302e 0)`}}>
+        <div className="grid size-20 place-items-center rounded-full bg-[#0d1817]"><span className="text-2xl font-semibold text-white">{health}%</span></div>
+      </div>
+      <div className="w-full space-y-3 text-sm">
+        <div className="flex justify-between text-slate-400"><span>Operational</span><strong className="text-emerald-300">{data.overview.online}</strong></div>
+        <div className="h-px bg-white/8"/>
+        <div className="flex justify-between text-slate-400"><span>Unreachable</span><strong className="text-rose-300">{data.overview.offline}</strong></div>
+        <div className="h-px bg-white/8"/>
+        <div className="flex justify-between text-slate-400"><span>Unclassified</span><strong className="text-slate-200">{Math.max(data.overview.monitored-data.overview.online-data.overview.offline,0)}</strong></div>
+      </div>
+    </div>
+  </article>
+}
+
+export function Overview({ data, canCustomize }: { data:DashboardData; canCustomize:boolean }) {
+  const [widgets,setWidgets] = useState<DashboardWidgetId[]>(defaultDashboardWidgetList)
+  const [customizing,setCustomizing] = useState(false)
+  const [loadingLayout,setLoadingLayout] = useState(canCustomize)
+  const [savingLayout,setSavingLayout] = useState(false)
+  const [layoutError,setLayoutError] = useState('')
+  const [layoutNotice,setLayoutNotice] = useState('')
+  const latency = useMemo(() => data.latency.slice(-80), [data.latency])
+
+  useEffect(() => {
+    if (!canCustomize) return
+    let active = true
+    dashboardApi.dashboardLayout()
+      .then(layout => {
+        if (!active) return
+        const savedWidgets = Array.isArray(layout.widgets) ? layout.widgets : []
+        const valid = [...new Set(savedWidgets.filter((item):item is DashboardWidgetId =>
+          defaultDashboardWidgets.some(known=>known===item)))]
+        setWidgets(valid.length ? valid : defaultDashboardWidgetList)
+      })
+      .catch(() => { if (active) setLayoutError('Could not load your saved dashboard layout.') })
+      .finally(() => { if (active) setLoadingLayout(false) })
+    return () => { active = false }
+  }, [canCustomize])
+
+  function toggleWidget(widget:DashboardWidgetId, enabled:boolean) {
+    setLayoutNotice('')
+    setWidgets(current => {
+      if (enabled) return current.includes(widget) ? current : [...current,widget]
+      if (current.length===1) return current
+      return current.filter(item=>item!==widget)
+    })
+  }
+  function moveWidget(index:number, offset:-1|1) {
+    setLayoutNotice('')
+    setWidgets(current => {
+      const target=index+offset
+      if (target<0 || target>=current.length) return current
+      const next=[...current]
+      ;[next[index],next[target]]=[next[target],next[index]]
+      return next
+    })
+  }
+  async function saveLayout() {
+    setSavingLayout(true);setLayoutError('');setLayoutNotice('')
+    try {
+      await dashboardApi.saveDashboardLayout(widgets)
+      setLayoutNotice('Dashboard layout saved.')
+      setCustomizing(false)
+    } catch (err) {
+      setLayoutError(err instanceof Error ? err.message : 'Could not save your dashboard layout.')
+    } finally { setSavingLayout(false) }
+  }
+
+  const widgetContent:Record<DashboardWidgetId,React.ReactNode> = {
+    summary:<DashboardSummary data={data}/>,
+    latency:<NetworkLatencyWidget points={latency}/>,
+    posture:<FleetPostureWidget data={data}/>,
+    resources:<section className="grid gap-4 sm:grid-cols-2"><MetricCard title="CPU utilization" icon={<Cpu size={17}/>} points={data.cpu} color="#38bdf8" suffix="%"/><MetricCard title="Memory utilization" icon={<MemoryStick size={17}/>} points={data.memory} color="#a78bfa" suffix="%"/></section>,
+    devices:<DeviceTable devices={data.devices.slice(0,6)}/>,
+  }
+
+  return <div className="space-y-4">
+    {canCustomize&&<section className="panel p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><p className="label">Dashboard layout</p><p className="mt-1 text-xs text-slate-500">Choose widgets and order for your operator account.</p></div>
+        <button type="button" onClick={()=>{setCustomizing(value=>!value);setLayoutError('');setLayoutNotice('')}} disabled={loadingLayout||savingLayout} className="rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 disabled:opacity-50">
+          {loadingLayout?'Loading layout…':customizing?'Close editor':'Customize dashboard'}
+        </button>
+      </div>
+      {customizing&&<div className="mt-4 border-t border-white/8 pt-4">
+        <ul className="space-y-2">
+          {defaultDashboardWidgets.map(widget=>{
+            const index=widgets.indexOf(widget)
+            const enabled=index>=0
+            return <li key={widget} className="flex flex-wrap items-center gap-3 rounded-lg border border-white/8 bg-white/[.02] px-3 py-2">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-slate-200">
+                <input type="checkbox" checked={enabled} disabled={enabled&&widgets.length===1} onChange={event=>toggleWidget(widget,event.target.checked)} className="accent-[#d6ff8a]"/>
+                {dashboardWidgetLabels[widget]}
+              </label>
+              {enabled&&<div className="flex gap-1">
+                <button type="button" aria-label={`Move ${dashboardWidgetLabels[widget]} up`} title="Move up" disabled={index===0} onClick={()=>moveWidget(index,-1)} className="grid size-8 place-items-center rounded border border-white/10 text-slate-300 hover:bg-white/5 disabled:opacity-35"><ChevronUp size={15}/></button>
+                <button type="button" aria-label={`Move ${dashboardWidgetLabels[widget]} down`} title="Move down" disabled={index===widgets.length-1} onClick={()=>moveWidget(index,1)} className="grid size-8 place-items-center rounded border border-white/10 text-slate-300 hover:bg-white/5 disabled:opacity-35"><ChevronDown size={15}/></button>
+              </div>}
+            </li>
+          })}
+        </ul>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          {layoutError?<p role="alert" className="text-xs text-rose-300">{layoutError}</p>:layoutNotice?<p role="status" className="text-xs text-emerald-300">{layoutNotice}</p>:<span/>}
+          <div className="flex gap-2">
+            <button type="button" onClick={()=>{setWidgets(defaultDashboardWidgetList);setLayoutError('');setLayoutNotice('')}} disabled={savingLayout} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400 hover:text-white">Reset default</button>
+            <button type="button" onClick={saveLayout} disabled={savingLayout||widgets.length===0} className="rounded-lg bg-[#d6ff8a] px-3 py-2 text-xs font-bold text-[#10150b] disabled:opacity-50">{savingLayout?'Saving…':'Save layout'}</button>
+          </div>
+        </div>
+      </div>}
+      {!customizing&&layoutError&&<p role="alert" className="mt-3 text-xs text-amber-300">{layoutError}</p>}
+      {!customizing&&layoutNotice&&<p role="status" className="mt-3 text-xs text-emerald-300">{layoutNotice}</p>}
+    </section>}
+    <div className="grid gap-4 xl:grid-cols-2">
+      {widgets.map(widget=><div key={widget} data-dashboard-widget={widget} className={widget==='summary'||widget==='resources'||widget==='devices'?'min-w-0 xl:col-span-2':'min-w-0'}>{widgetContent[widget]}</div>)}
+      {!widgets.length&&<p className="panel p-8 text-center text-sm text-slate-500">Choose at least one dashboard widget.</p>}
+    </div>
+  </div>
+}
+
+// ────────────────────────── ALERT OPERATIONS ──────────────────────────
+function NotificationPolicyView({ canManage }: { canManage:boolean }) {
+  const [policies,setPolicies]=useState<NotificationPolicy[]>([])
+  const [windows,setWindows]=useState<MaintenanceWindow[]>([])
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState('')
+  const [name,setName]=useState('')
+  const [severity,setSeverity]=useState('ALL')
+  const [targetType,setTargetType]=useState<'webhook'|'email'>('webhook')
+  const [target,setTarget]=useState('')
+  const [windowName,setWindowName]=useState('')
+  const [startsAt,setStartsAt]=useState('')
+  const [endsAt,setEndsAt]=useState('')
+  const [reason,setReason]=useState('')
+  const load=useCallback(async()=>{
+    setLoading(true);setError('')
+    try {
+      const [policyResult,windowResult]=await Promise.all([dashboardApi.notifications(),dashboardApi.maintenanceWindows()])
+      setPolicies(policyResult.policies??[])
+      setWindows(windowResult.windows??[])
+    } catch { setError('Unable to load notification policies or maintenance windows.') }
+    finally { setLoading(false) }
+  },[])
+  useEffect(()=>{load()},[load])
+  async function createPolicy(event:FormEvent) {
+    event.preventDefault(); setError('')
+    try { await dashboardApi.createNotification({name:name.trim(),enabled:true,severityFilter:severity,targetType,target:target.trim()}); setName('');setTarget('');await load() }
+    catch (err) { setError(err instanceof Error?err.message:'Unable to create notification policy.') }
+  }
+  async function createWindow(event:FormEvent) {
+    event.preventDefault(); setError('')
+    try { await dashboardApi.createMaintenanceWindow({name:windowName.trim(),deviceId:null,startsAt:new Date(startsAt).toISOString(),endsAt:new Date(endsAt).toISOString(),reason:reason.trim()}); setWindowName('');setStartsAt('');setEndsAt('');setReason('');await load() }
+    catch (err) { setError(err instanceof Error?err.message:'Unable to create maintenance window.') }
+  }
+  return <div className="grid gap-4 xl:grid-cols-2">
+    <section className="panel p-5">
+      <header><p className="label">Alarm delivery</p><h2 className="mt-1 text-lg font-semibold text-white">Notification policies</h2></header>
+      {canManage&&<form onSubmit={createPolicy} className="mt-4 grid gap-3">
+        <input aria-label="Policy name" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={name} onChange={e=>setName(e.target.value)} required placeholder="Policy name"/>
+        <div className="grid grid-cols-2 gap-3">
+          <select aria-label="Severity" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={severity} onChange={e=>setSeverity(e.target.value)}><option>ALL</option><option>INFO</option><option>WARNING</option><option>CRITICAL</option></select>
+          <select aria-label="Target type" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={targetType} onChange={e=>setTargetType(e.target.value as 'webhook'|'email')}><option value="webhook">Webhook</option><option value="email">Email</option></select>
+        </div>
+        <input aria-label="Delivery target" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={target} onChange={e=>setTarget(e.target.value)} required placeholder={targetType==='webhook'?'https://hooks.example/nms':'ops@example.com'}/>
+        <button className="rounded-lg bg-[#d6ff8a] px-3 py-2 text-xs font-bold text-[#10150b]">Add policy</button>
+      </form>}
+      {error&&<p role="alert" className="mt-3 text-xs text-rose-300">{error}</p>}
+      {loading?<p className="mt-5 text-xs text-slate-500">Loading…</p>:<div className="mt-5 divide-y divide-white/[.06]">{policies.map(policy=><div key={policy.id} className="py-3"><p className="text-sm text-slate-200">{policy.name}</p><p className="mt-1 text-xs text-slate-500">{policy.severityFilter} · {policy.targetType} · {policy.target}</p></div>)}{!policies.length&&<p className="py-6 text-xs text-slate-500">No notification policies configured.</p>}</div>}
+    </section>
+    <section className="panel p-5">
+      <header><p className="label">Planned service impact</p><h2 className="mt-1 text-lg font-semibold text-white">Maintenance windows</h2></header>
+      {canManage&&<form onSubmit={createWindow} className="mt-4 grid gap-3">
+        <input aria-label="Window name" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={windowName} onChange={e=>setWindowName(e.target.value)} required placeholder="Window name"/>
+        <input aria-label="Starts at" type="datetime-local" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={startsAt} onChange={e=>setStartsAt(e.target.value)} required/>
+        <input aria-label="Ends at" type="datetime-local" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={endsAt} onChange={e=>setEndsAt(e.target.value)} required/>
+        <input aria-label="Window reason" className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm" value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason"/>
+        <button className="rounded-lg border border-amber-400/20 px-3 py-2 text-xs font-semibold text-amber-300">Add window</button>
+      </form>}
+      <div className="mt-5 divide-y divide-white/[.06]">{windows.map(window=><div key={window.id} className="py-3"><p className="text-sm text-slate-200">{window.name}</p><p className="mt-1 text-xs text-slate-500">{formatTime(window.startsAt)} → {formatTime(window.endsAt)} · {window.hostname||'All devices'}</p></div>)}{!windows.length&&<p className="py-6 text-xs text-slate-500">No active maintenance windows.</p>}</div>
+    </section>
+  </div>
 }
 
 // ────────────────────────── ALERTS ──────────────────────────
-function Alerts({ events }: { events: DashboardData['events'] }) {
-  return <section className="panel overflow-hidden"><header className="border-b border-white/7 px-5 py-5"><p className="label">Event stream</p><h2 className="mt-1 text-lg font-semibold text-white">Active alerts</h2></header><div className="divide-y divide-white/[.06]">{events.map((event,index)=><article key={`${event.time}-${index}`} className="flex gap-4 p-5"><div className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg ${event.severity==='CRITICAL'?'bg-rose-400/10 text-rose-300':'bg-amber-400/10 text-amber-300'}`}><AlertTriangle size={17}/></div><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-slate-200">{event.type}</strong><span className="text-xs text-slate-500">{event.device}</span></div><p className="mt-1 text-sm text-slate-400">{event.message}</p><time className="mt-2 block text-xs text-slate-600">{formatTime(event.time)}</time></div></article>)}{!events.length&&<div className="grid place-items-center gap-3 p-16 text-sm text-slate-500"><CircleCheck size={28} className="text-emerald-400"/>No unresolved alerts</div>}</div></section>
+function Alerts({ events, permissions, onChanged }: { events: DashboardData['events']; permissions:string[]; onChanged:()=>void }) {
+  const [busyId, setBusyId] = useState<number|null>(null)
+  async function acknowledge(id:number) {
+    setBusyId(id)
+    try { await dashboardApi.acknowledgeAlarm(id); onChanged() } finally { setBusyId(null) }
+  }
+  async function suppress(id:number) {
+    const minutesText = window.prompt('Suppress for how many minutes? (1–10080)', '60')
+    if (!minutesText) return
+    const minutes = Number(minutesText)
+    if (!Number.isInteger(minutes)||minutes<1||minutes>10080) return
+    const reason = window.prompt('Optional suppression reason', '') ?? ''
+    setBusyId(id)
+    try { await dashboardApi.suppressAlarm(id, minutes, reason); onChanged() } finally { setBusyId(null) }
+  }
+  async function assign(id:number) {
+    const assignee = window.prompt('Assign this alarm to:', '')?.trim()
+    if (!assignee) return
+    setBusyId(id)
+    try { await dashboardApi.assignAlarm(id, assignee); onChanged() } finally { setBusyId(null) }
+  }
+  return <section className="panel overflow-hidden">
+    <header className="border-b border-white/7 px-5 py-5"><p className="label">Event stream</p><h2 className="mt-1 text-lg font-semibold text-white">Active alerts</h2></header>
+    <div className="divide-y divide-white/[.06]">{events.map((event,index)=><article key={`${event.time}-${index}`} className="flex gap-4 p-5">
+      <div className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg ${event.severity==='CRITICAL'?'bg-rose-400/10 text-rose-300':'bg-amber-400/10 text-amber-300'}`}><AlertTriangle size={17}/></div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-slate-200">{event.type}</strong><span className="text-xs text-slate-500">{event.device}</span>{event.acknowledged&&<span className="rounded border border-sky-400/20 bg-sky-400/8 px-2 py-0.5 text-[10px] text-sky-300">Acknowledged</span>}{event.assignedTo&&<span className="rounded border border-violet-400/20 bg-violet-400/8 px-2 py-0.5 text-[10px] text-violet-300">Assigned: {event.assignedTo}</span>}</div>
+        <p className="mt-1 text-sm text-slate-400">{event.message}</p><time className="mt-2 block text-xs text-slate-600">{formatTime(event.time)}</time>
+      </div>
+      <div className="flex shrink-0 items-start gap-2">
+        {permissions.includes('alarms.acknowledge')&&<button disabled={busyId===event.id||event.acknowledged} onClick={()=>acknowledge(event.id)} className="rounded-lg border border-sky-400/20 px-3 py-2 text-xs text-sky-300 hover:bg-sky-400/8 disabled:opacity-50">{busyId===event.id?'Working…':'Acknowledge'}</button>}
+        {permissions.includes('alarms.assign')&&<button disabled={busyId===event.id} onClick={()=>assign(event.id)} className="rounded-lg border border-violet-400/20 px-3 py-2 text-xs text-violet-300 hover:bg-violet-400/8 disabled:opacity-50">Assign</button>}
+        {permissions.includes('alarms.suppress')&&<button disabled={busyId===event.id} onClick={()=>suppress(event.id)} className="rounded-lg border border-amber-400/20 px-3 py-2 text-xs text-amber-300 hover:bg-amber-400/8 disabled:opacity-50">Suppress</button>}
+      </div>
+    </article>)}{!events.length&&<div className="grid place-items-center gap-3 p-16 text-sm text-slate-500"><CircleCheck size={28} className="text-emerald-400"/>No unresolved alerts</div>}</div>
+  </section>
 }
 
 function AuditView() {
@@ -357,6 +618,8 @@ function AlarmRow({ alarm, onResolve, canResolve }: { alarm: DeviceAlarm; onReso
         <span className={`text-xs font-semibold ${sevColor}`}>{alarm.severity}</span>
         <span className="text-xs text-slate-500">{alarm.eventType}</span>
         {alarm.resolved && <span className="rounded bg-emerald-400/10 px-1.5 py-0.5 text-[10px] text-emerald-300">resolved</span>}
+        {!alarm.resolved && alarm.acknowledged && <span className="rounded border border-sky-400/20 bg-sky-400/8 px-1.5 py-0.5 text-[10px] text-sky-300">acknowledged</span>}
+        {!alarm.resolved && alarm.suppressedUntil && new Date(alarm.suppressedUntil).getTime() > Date.now() && <span className="rounded border border-amber-400/20 bg-amber-400/8 px-1.5 py-0.5 text-[10px] text-amber-300">suppressed</span>}
       </div>
       <p className="mt-1 text-xs text-slate-400">{alarm.message}</p>
       <time className="mt-1 block text-[10px] text-slate-600">{formatTime(alarm.time)}</time>
@@ -398,20 +661,69 @@ function formatRate(value: number|null) {
   return `${value.toFixed(0)} bps`
 }
 
+function HistoryChart({ history, series }: {
+  history: InterfaceHistory
+  series: 'rate'|'utilization'|'errors'
+}) {
+  const points = history.points
+  if (points.length < 2) return <div className="grid h-48 place-items-center text-xs text-slate-600">Awaiting interface samples</div>
+
+  const keys = series === 'rate'
+    ? ['rxBps','txBps'] as const
+    : series === 'utilization'
+      ? ['rxUtilizationPct','txUtilizationPct'] as const
+      : ['rxErrorsDelta','txErrorsDelta','rxDiscardsDelta','txDiscardsDelta'] as const
+  const values = points.flatMap(point => keys.map(key => point[key]).filter((value): value is number => value != null))
+  const max = Math.max(1, ...values)
+  const colors = ['#34d399','#38bdf8','#fb7185','#f59e0b']
+  return <div className="h-48">
+    <svg viewBox="0 0 600 180" role="img" aria-label={`${series} history for ${history.ifDescr}`} className="h-full w-full overflow-visible">
+      {[0,0.25,0.5,0.75,1].map(v => <line key={v} x1="0" x2="600" y1={180*v} y2={180*v} stroke="rgba(255,255,255,.06)" />)}
+      {keys.map((key,index) => {
+        const seriesValues = points.map(point => point[key]).filter((value): value is number => value != null)
+        if (seriesValues.length < 2) return null
+        const seriesPoints = points.flatMap((point,pointIndex) => point[key] == null ? [] : [[pointIndex/(points.length-1)*600,180-(point[key] as number/max)*160] as [number,number]])
+        const polyline = seriesPoints.map(([x,y]) => `${x},${y}`).join(' ')
+        return <polyline key={key} points={polyline} fill="none" stroke={colors[index]} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      })}
+    </svg>
+  </div>
+}
+
 function DeviceDetailPanel({ deviceId, onClose, canResolveAlarms }: { deviceId: number; onClose: () => void; canResolveAlarms:boolean }) {
   const [detail, setDetail] = useState<DeviceDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<'overview'|'interfaces'|'alarms'>('overview')
+  const [selectedIfIndex, setSelectedIfIndex] = useState<number|null>(null)
+  const [historyMinutes, setHistoryMinutes] = useState(60)
+  const [history, setHistory] = useState<InterfaceHistory|null>(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
-    try { setDetail(await dashboardApi.deviceDetail(deviceId)) } finally { setLoading(false) }
+    try {
+      const result = await dashboardApi.deviceDetail(deviceId)
+      setDetail(result)
+      setSelectedIfIndex(current => current ?? result.interfaces[0]?.ifIndex ?? null)
+    } finally { setLoading(false) }
   }, [deviceId])
 
   useEffect(() => { load() }, [load])
 
+  useEffect(() => {
+    if (tab !== 'interfaces' || selectedIfIndex == null) return
+    let cancelled = false
+    setHistoryLoading(true)
+    dashboardApi.interfaceHistory(deviceId, selectedIfIndex, historyMinutes)
+      .then(result => { if (!cancelled) setHistory(result) })
+      .catch(() => { if (!cancelled) setHistory(null) })
+      .finally(() => { if (!cancelled) setHistoryLoading(false) })
+    return () => { cancelled = true }
+  }, [deviceId, tab, selectedIfIndex, historyMinutes])
+
   async function resolveAlarm(id: number) {
-    await dashboardApi.resolveAlarm(id)
+    const note = window.prompt('Optional resolution note', '') ?? ''
+    await dashboardApi.resolveAlarm(id, note)
     load()
   }
 
@@ -437,6 +749,10 @@ function DeviceDetailPanel({ deviceId, onClose, canResolveAlarms }: { deviceId: 
               { label: 'Type', value: detail.deviceType },
               { label: 'Location', value: detail.location },
               { label: 'SNMP', value: detail.snmpVersion },
+              { label: 'Asset tag', value: detail.assetTag || '—' },
+              { label: 'Serial number', value: detail.serialNumber || '—' },
+              { label: 'CPU', value: detail.cpuModel || '—' },
+              { label: 'Firmware', value: detail.firmwareVersion || '—' },
             ].map(item => (
               <div key={item.label}>
                 <p className="text-[10px] uppercase tracking-widest text-slate-600">{item.label}</p>
@@ -491,14 +807,36 @@ function DeviceDetailPanel({ deviceId, onClose, canResolveAlarms }: { deviceId: 
             )}
 
             {tab === 'interfaces' && (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[500px] text-left">
-                  <thead className="text-[10px] uppercase tracking-wider text-slate-600">
-                    <tr><th className="pb-2 pr-3">Interface</th><th className="pb-2">State</th><th className="pb-2">Capacity</th><th className="pb-2">Receive rate / use</th><th className="pb-2">Transmit rate / use</th><th className="pb-2">Errors</th></tr>
-                  </thead>
-                  <tbody>{detail.interfaces.map(iface => <InterfaceRow key={iface.id} iface={iface}/>)}</tbody>
-                </table>
-                {!detail.interfaces.length && <p className="py-8 text-center text-sm text-slate-500">No interface data available.</p>}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select aria-label="Interface" value={selectedIfIndex ?? ''} onChange={e=>setSelectedIfIndex(Number(e.target.value))}
+                    className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm text-slate-200">
+                    {detail.interfaces.map(iface => <option key={iface.id} value={iface.ifIndex}>{iface.ifDescr}</option>)}
+                  </select>
+                  <select aria-label="History range" value={historyMinutes} onChange={e=>setHistoryMinutes(Number(e.target.value))}
+                    className="rounded-lg border border-white/10 bg-[#080f0e] px-3 py-2 text-sm text-slate-200">
+                    <option value={60}>Last hour</option>
+                    <option value={360}>Last 6 hours</option>
+                    <option value={1440}>Last 24 hours</option>
+                  </select>
+                </div>
+                {historyLoading && <div className="grid h-48 place-items-center"><RefreshCw className="animate-spin text-emerald-400" size={20}/></div>}
+                {!historyLoading && history && <>
+                  <div className="grid gap-3 xl:grid-cols-2">
+                    <article className="rounded-xl border border-white/8 bg-white/[.02] p-4"><p className="label">Receive / transmit rate</p><HistoryChart history={history} series="rate"/></article>
+                    <article className="rounded-xl border border-white/8 bg-white/[.02] p-4"><p className="label">Receive / transmit utilization</p><HistoryChart history={history} series="utilization"/></article>
+                  </div>
+                  <article className="rounded-xl border border-white/8 bg-white/[.02] p-4"><p className="label">Errors and discards</p><HistoryChart history={history} series="errors"/></article>
+                </>}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[500px] text-left">
+                    <thead className="text-[10px] uppercase tracking-wider text-slate-600">
+                      <tr><th className="pb-2 pr-3">Interface</th><th className="pb-2">State</th><th className="pb-2">Capacity</th><th className="pb-2">Receive rate / use</th><th className="pb-2">Transmit rate / use</th><th className="pb-2">Errors</th></tr>
+                    </thead>
+                    <tbody>{detail.interfaces.map(iface => <InterfaceRow key={iface.id} iface={iface}/>)}</tbody>
+                  </table>
+                  {!detail.interfaces.length && <p className="py-8 text-center text-sm text-slate-500">No interface data available.</p>}
+                </div>
               </div>
             )}
 
@@ -518,6 +856,8 @@ function DeviceDetailPanel({ deviceId, onClose, canResolveAlarms }: { deviceId: 
 // ────────────────────────── INVENTORY VIEW ──────────────────────────
 type DeviceDraft = {
   hostname: string; ipAddress: string; deviceType: string; location: string
+  assetTag: string; serialNumber: string; cpuModel: string
+  firmwareVersion: string; memoryTotalKb: string
   snmpVersion: string; snmpCommunity: string; isMonitored: boolean
 }
 
@@ -528,6 +868,9 @@ function DeviceEditor({ device, models, onClose, onSave }: {
   const [draft, setDraft] = useState<DeviceDraft>({
     hostname: device?.hostname ?? '', ipAddress: device?.ipAddress ?? '',
     deviceType: device?.deviceType ?? models[0]?.modelName ?? '', location: device?.location ?? '',
+    assetTag: device?.assetTag ?? '', serialNumber: device?.serialNumber ?? '',
+    cpuModel: device?.cpuModel ?? '', firmwareVersion: device?.firmwareVersion ?? '',
+    memoryTotalKb: device?.memoryTotalKb?.toString() ?? '',
     snmpVersion: device?.snmpVersion ?? 'v2c', snmpCommunity: '', isMonitored: device?.isMonitored ?? true,
   })
   const [busy, setBusy] = useState(false)
@@ -538,6 +881,9 @@ function DeviceEditor({ device, models, onClose, onSave }: {
     try {
       await onSave({ hostname:draft.hostname.trim(), ip_address:draft.ipAddress.trim(), device_type:draft.deviceType,
         location:draft.location.trim(), snmp_community:draft.snmpCommunity, snmp_version:draft.snmpVersion,
+        asset_tag:draft.assetTag.trim(), serial_number:draft.serialNumber.trim(), cpu_model:draft.cpuModel.trim(),
+        firmware_version:draft.firmwareVersion.trim(),
+        memory_total_kb:draft.memoryTotalKb.trim()?Number(draft.memoryTotalKb):null,
         is_monitored:draft.isMonitored })
     } catch (err) { setError(err instanceof Error ? err.message : 'Unable to save this device.') }
     finally { setBusy(false) }
@@ -553,6 +899,11 @@ function DeviceEditor({ device, models, onClose, onSave }: {
           <label className={label}>Management IP <span className="text-[#d6ff8a]">*</span><input className={field} type="text" inputMode="decimal" value={draft.ipAddress} onChange={e=>update('ipAddress',e.target.value)} required placeholder="192.168.10.10" pattern="[0-9a-fA-F:.]+(/[0-9]{1,3})?" title="Enter an IPv4 or IPv6 address, optionally with a CIDR prefix" /></label>
           <label className={label}>Hardware model <span className="text-[#d6ff8a]">*</span><select className={field} value={draft.deviceType} onChange={e=>update('deviceType',e.target.value)} required><option value="" disabled>Select supported model</option>{device&&!models.some(model=>model.modelName===device.deviceType)&&<option value={device.deviceType}>{device.deviceType} · current</option>}{models.map(model=><option key={model.modelName} value={model.modelName}>{model.modelName}</option>)}</select>{!models.length&&<span className="mt-1 block text-[11px] text-amber-300">Hardware catalog unavailable</span>}</label>
           <label className={label}>Site / location<input className={field} value={draft.location} onChange={e=>update('location',e.target.value)} maxLength={255} placeholder="Data center · Rack 04" /></label>
+          <label className={label}>Asset tag<input className={field} value={draft.assetTag} onChange={e=>update('assetTag',e.target.value)} maxLength={255} placeholder="PRL-ASSET-001" /></label>
+          <label className={label}>Serial number<input className={field} value={draft.serialNumber} onChange={e=>update('serialNumber',e.target.value)} maxLength={255} placeholder="Manufacturer serial" /></label>
+          <label className={label}>CPU / processor model<input className={field} value={draft.cpuModel} onChange={e=>update('cpuModel',e.target.value)} maxLength={255} placeholder="Vendor or processor model" /></label>
+          <label className={label}>Firmware version<input className={field} value={draft.firmwareVersion} onChange={e=>update('firmwareVersion',e.target.value)} maxLength={255} placeholder="Observed or approved version" /></label>
+          <label className={label}>Memory total (KB)<input className={field} type="number" min="0" value={draft.memoryTotalKb} onChange={e=>update('memoryTotalKb',e.target.value)} placeholder="e.g. 8388608" /></label>
         </div></div>
         <div className="border-t border-white/8 pt-5"><p className="label">Monitoring and access</p><div className="mt-3 grid gap-4 sm:grid-cols-2">
           <label className={label}>SNMP version<select className={field} value={draft.snmpVersion} onChange={e=>update('snmpVersion',e.target.value)}><option value="v2c">SNMPv2c · migration / lab</option>{device?.snmpVersion==='v3'&&<option value="v3">SNMPv3 · current</option>}</select>{!device&&<span className="mt-1 block text-[11px] text-slate-600">SNMPv3 onboarding is available when credential profiles are added.</span>}</label>
@@ -783,6 +1134,7 @@ export default function App() {
     ...(hasPermission('configuration.read')?[{id:'configurationTemplates' as View,label:'Configuration templates',icon:<FileCode2 size={18}/>}]:[]),
     ...(hasPermission('configuration.read')?[{id:'configurationRun' as View,label:'Run configuration',icon:<Play size={18}/>}]:[]),
     ...(hasPermission('dashboard.read')?[{id:'alerts' as View,label:'Active alerts',icon:<AlertTriangle size={18}/>,count:data.overview.openAlerts}]:[]),
+    ...(hasPermission('alarms.maintenance.manage')||hasPermission('notifications.manage')?[{id:'notifications' as View,label:'Alarm operations',icon:<Bell size={18}/>}]:[]),
     ...(hasPermission('audit.read')?[{id:'audit' as View,label:'Audit events',icon:<ClipboardList size={18}/>}]:[]),
     ...(hasPermission('roles.manage')&&hasPermission('users.manage')?[{id:'access' as View,label:'Access control',icon:<ShieldAlert size={18}/>}]:[]),
   ]
@@ -886,12 +1238,13 @@ export default function App() {
             <p className="text-xs text-slate-600">Last synchronized {formatTime(data.generatedAt)}</p>
           </div>
           {error&&<div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-amber-400/20 bg-amber-400/8 p-3 text-sm text-amber-200"><AlertTriangle size={16}/>{error}</div>}
-          {activeView==='overview'&&hasPermission('dashboard.read')&&<Overview data={data}/>}
+          {activeView==='overview'&&hasPermission('dashboard.read')&&<Overview key={session?.username??'operator'} data={data} canCustomize={hasPermission('dashboard.manage')}/>}
           {activeView==='topology'&&hasPermission('dashboard.read')&&<TopologyMap data={data}/>}
           {activeView==='inventory'&&hasPermission('inventory.read')&&<InventoryView key={monitoringMode ?? 'loading'} permissions={session?.permissions??[]}/>}
           {activeView==='configurationTemplates'&&hasPermission('configuration.read')&&<ConfigurationTemplatesPage canManage={hasPermission('configuration.templates.manage')}/>}
           {activeView==='configurationRun'&&hasPermission('configuration.read')&&<ConfigurationRunPage canCreatePlan={hasPermission('configuration.plan.create')} canExecutePlan={hasPermission('configuration.execute')}/>}
-          {activeView==='alerts'&&hasPermission('dashboard.read')&&<Alerts events={data.events}/>}
+          {activeView==='alerts'&&hasPermission('dashboard.read')&&<Alerts events={data.events} permissions={session?.permissions??[]} onChanged={load}/>}
+          {activeView==='notifications'&&(hasPermission('alarms.maintenance.manage')||hasPermission('notifications.manage'))&&<NotificationPolicyView canManage={hasPermission('alarms.maintenance.manage')||hasPermission('notifications.manage')}/>}
           {activeView==='audit'&&hasPermission('audit.read')&&<AuditView/>}
           {activeView==='access'&&hasPermission('roles.manage')&&hasPermission('users.manage')&&<AccessControlView permissions={session?.permissions??[]} username={session?.username??''}/>}
           </>}

@@ -39,7 +39,7 @@ flowchart LR
   P[Go ICMP worker]
   DB[(TimescaleDB / PostgreSQL)]
   W[Go workers<br/>discovery, topology, alarms]
-  API[Go REST API<br/>inventory, dashboard, audit, templates, drafts]
+  API[Go REST API<br/>inventory, dashboard, alarm lifecycle, audit, templates, drafts]
   UI[React operator UI]
   NG[Nginx API proxy]
   GF[Grafana engineering dashboards]
@@ -55,12 +55,15 @@ flowchart LR
   UI --> NG --> API
   API --> DRAFT --> DB
   DB --> GF
+  DB --> INCIDENTS[Alarm lifecycle<br/>acknowledge/suppress/resolve]
+  INCIDENTS --> DB
+  API --> INCIDENTS
 
   subgraph Planned["Planned product scope — not implemented"]
     SEC[Protected credentials<br/>SNMPv3 and vendor profiles]
     NORM[Canonical telemetry<br/>and poll health]
     EVENTS[Trap and syslog ingestion]
-    INCIDENTS[Configurable alarm lifecycle<br/>and notifications]
+    NOTIFY[Alarm notifications and assignment]
     CONFIG[Approved configuration management<br/>vendor adapters, backup, diff, rollback]
     REPORTS[Configurable dashboards,<br/>reports and service views]
   end
@@ -68,8 +71,9 @@ flowchart LR
   SEC -.-> T
   T -.-> NORM
   DEV -.-> EVENTS
-  NORM -.-> INCIDENTS
-  EVENTS -.-> INCIDENTS
+  NORM -.-> NOTIFY
+  EVENTS -.-> NOTIFY
+  INCIDENTS -.-> NOTIFY
   API -.-> CONFIG
   CONFIG -.-> DEV
   API -.-> REPORTS
@@ -78,8 +82,8 @@ flowchart LR
   classDef partial fill:#45391b,stroke:#f0bb55,color:#fff6dd
   classDef planned fill:#172d4a,stroke:#72a7ff,color:#eaf2ff
   class DEV,T,P,DB,API,UI,NG,GF done
-  class W,DRAFT partial
-  class SEC,NORM,EVENTS,INCIDENTS,CONFIG,REPORTS planned
+  class W,DRAFT,INCIDENTS partial
+  class SEC,NORM,EVENTS,NOTIFY,CONFIG,REPORTS planned
 ```
 
 Telegraf's base settings and PostgreSQL output are in
@@ -164,7 +168,7 @@ monitored devices:
 | Track | Current collection | Destination / consumer |
 |---|---|---|
 | ICMP | `inputs.ping` against monitored inventory IPs, every 15 seconds, two probes | Telegraf PostgreSQL output table `device_health_metrics` (raw plugin fields) |
-| Device identity/uptime | SNMPv1/v2c, standard `sysName`, `sysUpTime`, `sysDescr`, and `sysObjectID` OIDs | `snmp_device_health`; identity/freshness data and configuration-profile detection. Generic CPU and memory polling is not configured |
+| Device identity/uptime/resource | SNMPv1/v2c, standard `sysName`, `sysUpTime`, `sysDescr`, `sysObjectID`, plus Cisco CPU/memory MIB fields | `snmp_device_health`; identity/freshness, firmware fallback, and observed resource data. Vendor coverage is not universal |
 | Interfaces | IF-MIB interface table: admin/oper, speed/high speed, HC and legacy counters, errors/discards | `interface_performance_metrics`; device detail currently reads these raw rows |
 | LLDP | LLDP remote-system table every 60 seconds | `snmp_lldp_topology`; Go topology worker |
 
@@ -181,10 +185,10 @@ Communities are currently stored in plaintext in `devices.snmp_community` and
 appear in the generated config file. The file is mode 0640 in a Docker volume
 readable by the middleware and Telegraf group, but this is not encrypted
 credential storage. For a production deployment use approved secret storage
-and restrict access to the database, Docker host, and volume. The generic
-generated configuration does not poll CPU or memory. The former
-demo CPU/memory OIDs are simulator-specific; vendor/model profiles with tested
-OIDs and units are required before those metrics can be collected reliably.
+and restrict access to the database, Docker host, and volume. The generated
+configuration polls Cisco CPU and memory pool MIB fields where supported.
+Other models require vendor-specific OIDs and units, and unsupported values
+must remain unknown rather than inferred.
 
 This is inventory-driven polling, not subnet scanning. An operator must add a
 device through the inventory UI first. The existing telemetry discovery worker
@@ -264,16 +268,16 @@ may create/extend output tables depending on its version and metric fields.
 
 | Table | Intended role | Current writer / consumer notes |
 |---|---|---|
-| `devices` | Inventory: address, hostname, type, location, SNMP settings, monitored flag | Migration seed, API CRUD, discovery; ICMP and alarm workers read it |
+| `devices` | Inventory: address, hostname, type, location, asset tag, serial, CPU model, firmware, memory, SNMP settings, monitored flag | Migration seed, API CRUD, discovery; ICMP and alarm workers read it |
 | `nms_runtime_settings` | Persistent global polling mode (`test` or `production`) | Mode selector API writes it; Telegraf/ICMP/alarm/API queries use it to select device scope |
 | `device_models` | Model catalog used to validate device CRUD | Seeded by `db.RunMigrations`; read by catalog API and device form |
 | `interfaces` | Canonical relational interface records linked to a device | Schema exists; current discovery does not populate it automatically |
 | `device_health_metrics` (hypertable) | ICMP results and schema fields for health telemetry | Go ping writes device-linked ICMP rows; Telegraf ping may write plugin rows with different fields; dashboard queries device-linked rows |
 | `interface_performance_metrics` (hypertable) | Raw IF-MIB rows plus reserved normalized columns | Telegraf writes raw SNMP fields. Device detail derives bps/utilization from the latest two samples by `agent_host` + `ifIndex` |
-| `snmp_device_health` (hypertable) | Raw system identity/uptime samples for generated inventory targets | Telegraf writes; freshness logic reads recent records. Generic CPU/memory fields are not collected by the current generated profile |
+| `snmp_device_health` (hypertable) | System identity/uptime plus vendor resource samples | Telegraf writes standard identity and Cisco CPU/memory MIB fields; firmware may be derived from `sysDescr`, and device detail shows the latest health observation timestamp |
 | `snmp`, `snmp_interface`, `snmp_lldp_topology` (hypertables) | Generic system, interface, and LLDP raw telemetry | Telegraf writes; discovery reads `snmp_interface`, topology reads LLDP table. The active IF-MIB table is named `interface_performance_metrics` rather than `snmp_interface` |
 | `network_topology` | Current LLDP edge list | Topology worker writes; dashboard API reads |
-| `network_events` (hypertable) | Alarm instances with event type, severity, resolved state and timestamp | Alarm strategies insert/auto-resolve; operator API can manually resolve |
+| `network_events` (hypertable) | Alarm instances with event type, severity, acknowledgement, timed suppression, resolution state and timestamp | Alarm strategies insert/auto-resolve; operator API can acknowledge, suppress, and resolve with notes |
 | `audit_events` | Request metadata for authentication and protected API activity | Session/auth middleware and `AuditActivity`; bounded read API |
 | `configuration_templates` | Reusable vendor/model/OS metadata and command sets | Template API writes; run-plan API reads; no device secrets are stored |
 | `configuration_changes` | Saved configuration command plans, status-constrained to `draft` | Legacy VLAN/switchport and template plan APIs write; plan history API reads; not a device config archive |
@@ -302,12 +306,10 @@ Database notes for implementation:
 - Seed rows in `migration.sql` are demo inventory. A real deployment must
   review/remove demo records and confirm schema behavior before using an
   existing database.
-- There is a fresh-schema identifier mismatch to resolve: `migration.sql`
-  declares `network_events` without an `id` column, but the device detail and
-  manual-resolve handlers select/update events by `id`. The runtime repair in
-  `db/db.go` adds `resolved_at`, not `id`. Existing databases may differ due to
-  older schema history; confirm/fix this before relying on alarm detail or
-  manual resolution after a clean database initialization.
+- `network_events` has a runtime-added `id` column for alarm detail and lifecycle
+  mutations, plus acknowledgement, suppression, and resolution-note fields.
+  Fresh databases receive these columns from `migration.sql`; existing databases
+  receive selected repairs from `db.RunMigrations`.
 
 ## 6. Alarm evaluation
 
@@ -332,9 +334,13 @@ fingerprint. Alarm ID 2/4 need the normalized interface join described above.
 `DeviceDownStrategy` stores a `windowDuration` constructor argument, but its
 query currently uses a literal one-minute interval; changing that constructor
 argument does not change the query window.
-There are no email, SMS, or webhook notifications in this path: events are
-stored and displayed through the UI/API. The 19-item client alarm list is not
-fully implemented by these six strategies.
+Operators can acknowledge unresolved events, temporarily suppress them for
+active dashboard views and open-alert counts, and resolve them with an optional
+note. Suppressed events remain stored and reappear after their expiry; clearing
+or resolution is unaffected. Assignment and maintenance windows are not yet
+implemented. There are no email, SMS, or webhook notifications in this path:
+events are stored and displayed through the UI/API. The 19-item client alarm
+list is not fully implemented by these six strategies.
 
 ## 7. HTTP API, authentication, and audit
 
@@ -352,10 +358,24 @@ Routes are registered in [`../main.go`](../main.go); handlers are in
 | `GET /api/v1/device-models` | Session | Supported model catalog |
 | `GET /api/v1/devices` | Session | Inventory; `page`, `page_size`, `q`, `type`, `status`, `monitored` query parameters |
 | `GET /api/v1/devices/{id}` | Session | Device identity, latest health, alarms, interface counters and derived live rates |
+| `GET /api/v1/devices/{id}/interface-history` | Session | 1/6/24-hour interface receive/transmit rate, utilization, error, and discard deltas |
 | `POST /api/devices` | Session + CSRF | Create inventory record |
 | `PUT /api/devices/{id}` | Session + CSRF | Edit inventory record |
 | `DELETE /api/devices/{id}` | Session + CSRF | Delete inventory record and matching topology edges |
 | `POST /api/v1/alarms/{id}/resolve` | Session + CSRF | Manually resolve event row |
+| `POST /api/v1/alarms/{id}/acknowledge` | Session + CSRF | Mark an unresolved event acknowledged by the active operator |
+| `POST /api/v1/alarms/{id}/suppress` | Session + CSRF | Hide an unresolved event from active views until its 1–10080 minute expiry |
+| `POST /api/v1/alarms/{id}/assign` | Session + CSRF | Assign an unresolved event to an operator name |
+| `GET /api/v1/notifications` | Session | List alarm notification policies |
+| `POST /api/v1/notifications` | Session + CSRF | Create webhook or SMTP email notification policy |
+| `GET/POST /api/v1/maintenance-windows` | Session + CSRF | List or create active maintenance windows |
+| `POST /api/v1/events/trap` | Session + CSRF | Accept a bounded JSON trap event |
+| `GET/POST /api/v1/discovery-groups` | Session + CSRF | List or create discovery rules and dynamic groups |
+| `GET /api/v1/reports/inventory.csv` | Session | Download current inventory as CSV |
+| `GET/PUT /api/v1/dashboard-layouts` | Session + `dashboard.manage` (CSRF on PUT) | Read or save the authenticated operator's widget layout |
+| `GET/POST /api/v1/configuration/archives` | Session + CSRF | List or store configuration archive metadata/content |
+| `GET/POST /api/v1/firmware` | Session + CSRF | List or catalog firmware images |
+| `GET/POST /api/v1/flows` | Session + CSRF | Read top-talkers or ingest flow samples |
 | `GET /api/v1/audit` | Session | Newest-first paginated audit metadata |
 | `GET /api/v1/configuration/devices` | Session | Current SNMP identity evidence and detected OS/profile eligibility for each monitored device |
 | `GET /api/v1/configuration/plans` | Session | Newest-first list of the latest 100 plans, including execution status and timestamps |

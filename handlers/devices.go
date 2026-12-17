@@ -14,13 +14,18 @@ var apiLogger = slog.New(slog.NewTextHandler(os.Stdout, nil))
 
 // DevicePayload is the JSON body contract for device create/update operations.
 type DevicePayload struct {
-	Hostname      string `json:"hostname"`
-	IPAddress     string `json:"ip_address"`
-	DeviceType    string `json:"device_type"`
-	Location      string `json:"location"`
-	SnmpCommunity string `json:"snmp_community"`
-	SnmpVersion   string `json:"snmp_version"`
-	IsMonitored   *bool  `json:"is_monitored"` // nil = default true on create
+	Hostname        string `json:"hostname"`
+	IPAddress       string `json:"ip_address"`
+	DeviceType      string `json:"device_type"`
+	Location        string `json:"location"`
+	AssetTag        string `json:"asset_tag"`
+	SerialNumber    string `json:"serial_number"`
+	CpuModel        string `json:"cpu_model"`
+	FirmwareVersion string `json:"firmware_version"`
+	MemoryTotalKB   *int64 `json:"memory_total_kb"`
+	SnmpCommunity   string `json:"snmp_community"`
+	SnmpVersion     string `json:"snmp_version"`
+	IsMonitored     *bool  `json:"is_monitored"` // nil = default true on create
 }
 
 // jsonResponse writes a consistent JSON envelope and sets Content-Type.
@@ -117,10 +122,19 @@ func AddDeviceHandler(database *db.DB) http.HandlerFunc {
 		}
 
 		_, err = database.Pool.Exec(r.Context(), `
-			INSERT INTO devices (hostname, ip_address, device_type, location, snmp_community, snmp_version, is_monitored)
-			VALUES ($1::text, $2::inet, $3::text, NULLIF($4,''), $5::text, $6::text, $7)
+			INSERT INTO devices (
+				hostname, ip_address, device_type, location, asset_tag, serial_number,
+				cpu_model, firmware_version, memory_total_kb,
+				snmp_community, snmp_version, is_monitored
+			)
+			VALUES (
+				$1::text, $2::inet, $3::text, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''),
+				NULLIF($7,''), NULLIF($8,''), $9,
+				$10::text, $11::text, $12
+			)
 		`, payload.Hostname, payload.IPAddress, payload.DeviceType, payload.Location,
-			payload.SnmpCommunity, payload.SnmpVersion, monitored)
+			payload.AssetTag, payload.SerialNumber, payload.CpuModel, payload.FirmwareVersion,
+			payload.MemoryTotalKB, payload.SnmpCommunity, payload.SnmpVersion, monitored)
 
 		if err != nil {
 			errStr := err.Error()
@@ -196,12 +210,18 @@ func EditDeviceHandler(database *db.DB) http.HandlerFunc {
 			    ip_address     = $2::inet,
 			    device_type    = $3,
 			    location       = NULLIF($4, ''),
-			    snmp_community = COALESCE(NULLIF($5, ''), snmp_community),
-			    snmp_version   = $6,
-			    is_monitored   = $7
-			WHERE id = $8
+			    asset_tag      = NULLIF($5, ''),
+			    serial_number  = NULLIF($6, ''),
+			    cpu_model      = NULLIF($7, ''),
+			    firmware_version = NULLIF($8, ''),
+			    memory_total_kb = $9,
+			    snmp_community = COALESCE(NULLIF($10, ''), snmp_community),
+			    snmp_version   = $11,
+			    is_monitored   = $12
+			WHERE id = $13
 		`, payload.Hostname, payload.IPAddress, payload.DeviceType, payload.Location,
-			payload.SnmpCommunity, payload.SnmpVersion, monitored, id)
+			payload.AssetTag, payload.SerialNumber, payload.CpuModel, payload.FirmwareVersion,
+			payload.MemoryTotalKB, payload.SnmpCommunity, payload.SnmpVersion, monitored, id)
 
 		if err != nil {
 			errStr := err.Error()

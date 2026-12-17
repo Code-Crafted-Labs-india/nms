@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS devices (
     snmp_community VARCHAR(100) NOT NULL DEFAULT 'public',
     device_type VARCHAR(100) NOT NULL DEFAULT 'unknown_discovered',
     location VARCHAR(255),
+    asset_tag VARCHAR(255),
+    serial_number VARCHAR(255),
+    cpu_model VARCHAR(255),
+    firmware_version VARCHAR(255),
+    memory_total_kb BIGINT,
     is_monitored BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -118,7 +123,9 @@ CREATE TABLE IF NOT EXISTS snmp_device_health (
     cpu_idle DOUBLE PRECISION,
     cpu_load_1 DOUBLE PRECISION,
     mem_total_kb BIGINT,
-    mem_available_kb BIGINT
+    mem_available_kb BIGINT,
+    mem_used_bytes BIGINT,
+    mem_free_bytes BIGINT
 );
 
 ALTER TABLE snmp_device_health
@@ -128,9 +135,12 @@ ALTER TABLE snmp_device_health
     ADD COLUMN IF NOT EXISTS cpu_idle DOUBLE PRECISION,
     ADD COLUMN IF NOT EXISTS cpu_load_1 DOUBLE PRECISION,
     ADD COLUMN IF NOT EXISTS mem_total_kb BIGINT,
-    ADD COLUMN IF NOT EXISTS mem_available_kb BIGINT;
+    ADD COLUMN IF NOT EXISTS mem_available_kb BIGINT,
+    ADD COLUMN IF NOT EXISTS mem_used_bytes BIGINT,
+    ADD COLUMN IF NOT EXISTS mem_free_bytes BIGINT;
 
 CREATE TABLE IF NOT EXISTS network_events (
+    id BIGSERIAL,
     time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     device_id INT REFERENCES devices(id) ON DELETE CASCADE,
     alarm_id INT NOT NULL,
@@ -141,8 +151,121 @@ CREATE TABLE IF NOT EXISTS network_events (
     severity VARCHAR(20) NOT NULL CHECK (severity IN ('INFO', 'WARNING', 'CRITICAL')),
     message TEXT,
     resolved BOOLEAN NOT NULL DEFAULT FALSE,
-    resolved_at TIMESTAMPTZ
+    resolved_at TIMESTAMPTZ,
+    resolution_note TEXT,
+    acknowledged BOOLEAN NOT NULL DEFAULT FALSE,
+    acknowledged_at TIMESTAMPTZ,
+    acknowledged_by TEXT,
+    suppressed_until TIMESTAMPTZ,
+    suppression_reason TEXT,
+    assigned_to TEXT,
+    assigned_at TIMESTAMPTZ,
+    assigned_by TEXT,
+    source VARCHAR(20) NOT NULL DEFAULT 'poll',
+    source_payload TEXT
 );
+
+CREATE TABLE IF NOT EXISTS alarm_maintenance_windows (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    device_id INT REFERENCES devices(id) ON DELETE CASCADE,
+    starts_at TIMESTAMPTZ NOT NULL,
+    ends_at TIMESTAMPTZ NOT NULL,
+    reason TEXT,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (ends_at > starts_at)
+);
+
+CREATE TABLE IF NOT EXISTS notification_policies (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    severity_filter VARCHAR(20) NOT NULL DEFAULT 'ALL',
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('webhook', 'email')),
+    target TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+    id BIGSERIAL PRIMARY KEY,
+    policy_id BIGINT REFERENCES notification_policies(id) ON DELETE CASCADE,
+    alarm_id BIGINT,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('queued', 'sent', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_attempt_at TIMESTAMPTZ,
+    error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discovery_rules (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    cidr VARCHAR(43) NOT NULL,
+    snmp_community VARCHAR(100) NOT NULL DEFAULT 'public',
+    snmp_version VARCHAR(10) NOT NULL DEFAULT 'v2c',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS dynamic_groups (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    match_field VARCHAR(50) NOT NULL,
+    match_value VARCHAR(255) NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS dashboard_layouts (
+    id BIGSERIAL PRIMARY KEY,
+    owner_name TEXT NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    layout_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(owner_name,name)
+);
+
+CREATE TABLE IF NOT EXISTS configuration_archives (
+    id BIGSERIAL PRIMARY KEY,
+    device_id INT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source VARCHAR(50) NOT NULL,
+    size_bytes BIGINT NOT NULL DEFAULT 0,
+    checksum VARCHAR(128),
+    firmware_version TEXT,
+    content_encrypted BOOLEAN NOT NULL DEFAULT FALSE,
+    content TEXT,
+    created_by TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS flow_samples (
+    time TIMESTAMPTZ NOT NULL,
+    device_id INT REFERENCES devices(id) ON DELETE CASCADE,
+    source_address INET,
+    destination_address INET,
+    source_port INT,
+    destination_port INT,
+    protocol VARCHAR(20),
+    bytes BIGINT NOT NULL DEFAULT 0,
+    packets BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS firmware_images (
+    id BIGSERIAL PRIMARY KEY,
+    vendor VARCHAR(255) NOT NULL,
+    model VARCHAR(255) NOT NULL,
+    firmware_version VARCHAR(255) NOT NULL,
+    image_uri TEXT,
+    checksum VARCHAR(128),
+    approved BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+SELECT create_hypertable('flow_samples', 'time', if_not_exists => TRUE);
 
 -- Application access and administration activity. Store request metadata only;
 -- never persist request bodies, credentials, query strings, or client addresses.

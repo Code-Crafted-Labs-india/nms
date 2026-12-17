@@ -1,12 +1,15 @@
 export type MetricPoint = { time: string; device: string; value: number }
 export type Device = { id:number; hostname:string; ipAddress:string; type:string; location:string; status:'online'|'offline'; rttMs:number|null; lastUpdate:string|null }
-export type NetworkEvent = { time:string; device:string; severity:'INFO'|'WARNING'|'CRITICAL'; type:string; message:string }
+export type NetworkEvent = { id:number; time:string; device:string; severity:'INFO'|'WARNING'|'CRITICAL'; type:string; message:string; acknowledged:boolean; assignedTo:string }
 export type TopologyEdge = { id:string; source:string; target:string; sourcePort:string; targetPort:string }
 export type DashboardData = { generatedAt:string; overview:{ monitored:number; online:number; offline:number; openAlerts:number }; devices:Device[]; events:NetworkEvent[]; latency:MetricPoint[]; cpu:MetricPoint[]; memory:MetricPoint[]; topology:TopologyEdge[] }
+export type DashboardLayout = { name:string; widgets:string[] }
 
 // Inventory types — align with handlers/inventory.go
 export type InventoryDevice = {
   id: number; hostname: string; ipAddress: string; deviceType: string; location: string
+  assetTag: string; serialNumber: string; cpuModel: string; firmwareVersion: string
+  memoryTotalKb: number|null
   isMonitored: boolean; snmpVersion: string; createdAt: string
   status: 'online'|'offline'|'unknown'
   rttMs: number|null; packetLoss: number|null; openAlarms: number; lastPoll: string|null
@@ -28,6 +31,8 @@ export type AuditEvent = {
 export type AuditResponse = { events: AuditEvent[]; page: number; page_size: number }
 export type MonitoringMode = 'test'|'production'
 export type MonitoringModeState = { mode:MonitoringMode; testDeviceCount:number; liveDeviceCount:number }
+export type NotificationPolicy = { id:number; name:string; enabled:boolean; severityFilter:string; targetType:'webhook'|'email'; target:string; createdBy:string; createdAt:string }
+export type MaintenanceWindow = { id:number; name:string; deviceId:number|null; hostname:string; startsAt:string; endsAt:string; reason:string; createdBy:string }
 export type AuthSession = {
   csrfToken:string; username:string; role:string; permissions:string[]
 }
@@ -76,12 +81,18 @@ export type ConfigurationTemplatePlanResponse = {
 }
 export type DevicePayload = {
   hostname: string; ip_address: string; device_type: string; location: string
+  asset_tag: string; serial_number: string; cpu_model: string
+  firmware_version: string; memory_total_kb: number|null
   snmp_community: string; snmp_version: string; is_monitored: boolean
 }
 
 export type DeviceAlarm = {
   id: number; time: string; severity: string; eventType: string; message: string
   resolved: boolean; resolvedAt: string|null
+  resolutionNote: string|null
+  acknowledged: boolean; acknowledgedAt: string|null; acknowledgedBy: string|null
+  suppressedUntil: string|null; suppressionReason: string|null
+  assignedTo:string|null
 }
 export type DeviceInterface = {
   id: number; ifIndex: number; ifDescr: string; speedBps: number|null
@@ -92,11 +103,25 @@ export type DeviceInterface = {
   rxErrors: number|null; txErrors: number|null; rxDiscards: number|null; txDiscards: number|null
   opticalRxDbm: number|null; opticalTxDbm: number|null; lastSeen: string|null
 }
+export type InterfaceHistoryPoint = {
+  time:string
+  rxBps:number|null; txBps:number|null
+  rxUtilizationPct:number|null; txUtilizationPct:number|null
+  rxErrorsDelta:number|null; txErrorsDelta:number|null
+  rxDiscardsDelta:number|null; txDiscardsDelta:number|null
+}
+export type InterfaceHistory = {
+  ifIndex:number; ifDescr:string; minutes:number
+  points:InterfaceHistoryPoint[]
+}
 export type DeviceDetail = {
   id: number; hostname: string; ipAddress: string; deviceType: string; location: string
+  assetTag: string; serialNumber: string; cpuModel: string; firmwareVersion: string
+  memoryTotalKb: number|null
   isMonitored: boolean; snmpVersion: string; createdAt: string
   status: string; rttMs: number|null; packetLoss: number|null; lastPoll: string|null
   cpuUtilization: number|null; memoryUtilization: number|null
+  healthObservedAt: string|null
   openAlarmCount: number; alarms: DeviceAlarm[]; interfaces: DeviceInterface[]
 }
 
@@ -120,6 +145,8 @@ export const dashboardApi = {
   async session() { const session=await request<AuthSession>('/api/session'); csrfToken=session.csrfToken; return session },
   async logout() { await request<void>('/api/session',{method:'DELETE'}); csrfToken='' },
   dashboard() { return request<DashboardData>('/api/v1/dashboard') },
+  dashboardLayout() { return request<DashboardLayout>('/api/v1/dashboard-layouts') },
+  saveDashboardLayout(widgets:string[]) { return request<{status:string}>('/api/v1/dashboard-layouts',{method:'PUT',body:JSON.stringify({widgets})}) },
   monitoringMode() { return request<MonitoringModeState>('/api/v1/monitoring-mode') },
   setMonitoringMode(mode:MonitoringMode) { return request<MonitoringModeState>('/api/v1/monitoring-mode',{method:'PUT',body:JSON.stringify({mode})}) },
   inventory(params: Record<string, string|number> = {}) {
@@ -131,7 +158,17 @@ export const dashboardApi = {
   updateDevice(id:number, payload:DevicePayload) { return request<void>(`/api/devices/${id}`, { method:'PUT', body:JSON.stringify(payload) }) },
   deleteDevice(id:number) { return request<void>(`/api/devices/${id}`, { method:'DELETE' }) },
   deviceDetail(id: number) { return request<DeviceDetail>(`/api/v1/devices/${id}`) },
-  resolveAlarm(id: number) { return request<void>(`/api/v1/alarms/${id}/resolve`, { method: 'POST' }) },
+  interfaceHistory(id: number, ifIndex: number, minutes = 60) {
+    return request<InterfaceHistory>(`/api/v1/devices/${id}/interface-history?if_index=${ifIndex}&minutes=${minutes}`)
+  },
+  resolveAlarm(id: number, note = '') { return request<void>(`/api/v1/alarms/${id}/resolve`, { method: 'POST', body: JSON.stringify({note}) }) },
+  acknowledgeAlarm(id: number) { return request<void>(`/api/v1/alarms/${id}/acknowledge`, { method: 'POST', body: '{}' }) },
+  suppressAlarm(id: number, minutes: number, reason: string) { return request<void>(`/api/v1/alarms/${id}/suppress`, { method: 'POST', body: JSON.stringify({minutes, reason}) }) },
+  assignAlarm(id: number, assignee: string) { return request<void>(`/api/v1/alarms/${id}/assign`, { method: 'POST', body: JSON.stringify({assignee}) }) },
+  notifications() { return request<{policies:NotificationPolicy[]}>('/api/v1/notifications') },
+  createNotification(payload:{name:string;enabled:boolean;severityFilter:string;targetType:'webhook'|'email';target:string}) { return request<{status:string;id:string}>('/api/v1/notifications',{method:'POST',body:JSON.stringify(payload)}) },
+  maintenanceWindows() { return request<{windows:MaintenanceWindow[]}>('/api/v1/maintenance-windows') },
+  createMaintenanceWindow(payload:{name:string;deviceId:number|null;startsAt:string;endsAt:string;reason:string}) { return request<{status:string;id:string}>('/api/v1/maintenance-windows',{method:'POST',body:JSON.stringify(payload)}) },
   audit(page = 1, pageSize = 50) { return request<AuditResponse>(`/api/v1/audit?page=${page}&page_size=${pageSize}`) },
   permissions() { return request<{permissions:AuthPermission[]}>('/api/v1/permissions') },
   roles() { return request<{roles:AuthRole[]}>('/api/v1/roles') },

@@ -163,6 +163,8 @@ func main() {
 
 	alertEngine := alert.NewEvaluateEngine(database, logger, strategies)
 	alertEngine.StartWorkerPool(ctx, 5, 30*time.Second)
+	alert.StartNotificationEngine(ctx, database, logger, 30*time.Second)
+	alert.StartSyslogEngine(ctx, database, logger)
 
 	// Initialize REST API multiplexer with request logger middleware
 	mux := http.NewServeMux()
@@ -185,8 +187,28 @@ func main() {
 	// P0 Inventory endpoints: paginated fleet list and per-device detail
 	mux.Handle("GET /api/v1/devices", audited("devices.list", "inventory.read", handlers.InventoryHandler(database)))
 	mux.Handle("GET /api/v1/devices/{id}", audited("devices.read", "inventory.read", handlers.DeviceDetailHandler(database)))
-	// Alarm management: manual resolve
+	mux.Handle("GET /api/v1/devices/{id}/interface-history", audited("devices.interface_history", "inventory.read", handlers.InterfaceHistoryHandler(database)))
+	// Alarm management: resolve, acknowledge, and suppress
 	mux.Handle("POST /api/v1/alarms/{id}/resolve", audited("alarms.resolve", "alarms.resolve", handlers.ResolveAlarmHandler(database)))
+	mux.Handle("POST /api/v1/alarms/{id}/acknowledge", audited("alarms.acknowledge", "alarms.acknowledge", handlers.AcknowledgeAlarmHandler(database)))
+	mux.Handle("POST /api/v1/alarms/{id}/suppress", audited("alarms.suppress", "alarms.suppress", handlers.SuppressAlarmHandler(database)))
+	mux.Handle("POST /api/v1/alarms/{id}/assign", audited("alarms.assign", "alarms.assign", handlers.AssignAlarmHandler(database)))
+	mux.Handle("GET /api/v1/maintenance-windows", audited("maintenance_windows.list", "alarms.maintenance.manage", handlers.MaintenanceWindowsHandler(database)))
+	mux.Handle("POST /api/v1/maintenance-windows", audited("maintenance_windows.create", "alarms.maintenance.manage", handlers.MaintenanceWindowsHandler(database)))
+	mux.Handle("GET /api/v1/notifications", audited("notifications.list", "notifications.manage", handlers.NotificationsHandler(database)))
+	mux.Handle("POST /api/v1/notifications", audited("notifications.create", "notifications.manage", handlers.NotificationsHandler(database)))
+	mux.Handle("POST /api/v1/events/trap", audited("events.trap", "events.ingest", handlers.TrapEventHandler(database)))
+	mux.Handle("GET /api/v1/discovery-groups", audited("discovery_groups.list", "discovery.manage", handlers.DiscoveryGroupsHandler(database)))
+	mux.Handle("POST /api/v1/discovery-groups", audited("discovery_groups.create", "discovery.manage", handlers.DiscoveryGroupsHandler(database)))
+	mux.Handle("GET /api/v1/reports/inventory.csv", audited("reports.inventory", "reports.manage", handlers.InventoryReportHandler(database)))
+	mux.Handle("GET /api/v1/dashboard-layouts", audited("dashboard_layouts.read", "dashboard.manage", handlers.DashboardLayoutsHandler(database)))
+	mux.Handle("PUT /api/v1/dashboard-layouts", audited("dashboard_layouts.update", "dashboard.manage", handlers.DashboardLayoutsHandler(database)))
+	mux.Handle("GET /api/v1/configuration/archives", audited("configuration.archives.read", "configuration.read", handlers.ConfigurationArchivesHandler(database)))
+	mux.Handle("POST /api/v1/configuration/archives", audited("configuration.archives.create", "configuration.templates.manage", handlers.ConfigurationArchivesHandler(database)))
+	mux.Handle("GET /api/v1/firmware", audited("firmware.read", "firmware.manage", handlers.FirmwareImagesHandler(database)))
+	mux.Handle("POST /api/v1/firmware", audited("firmware.create", "firmware.manage", handlers.FirmwareImagesHandler(database)))
+	mux.Handle("GET /api/v1/flows", audited("flows.read", "flows.read", handlers.FlowHandler(database)))
+	mux.Handle("POST /api/v1/flows", audited("flows.ingest", "flows.manage", handlers.FlowHandler(database)))
 	mux.Handle("GET /api/v1/audit", audited("audit.read", "audit.read", handlers.AuditEventsHandler(database)))
 	mux.Handle("GET /api/v1/configuration/devices", audited("configuration.devices.read", "configuration.read", handlers.ConfigurationDevicesHandler(database)))
 	mux.Handle("OPTIONS /api/v1/configuration/devices", handlers.RequestLogger(handlers.PreflightHandler()))

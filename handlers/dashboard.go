@@ -28,11 +28,14 @@ type DeviceStatus struct {
 }
 
 type Event struct {
-	Time     string `json:"time"`
-	Device   string `json:"device"`
-	Severity string `json:"severity"`
-	Type     string `json:"type"`
-	Message  string `json:"message"`
+	ID           int    `json:"id"`
+	Time         string `json:"time"`
+	Device       string `json:"device"`
+	Severity     string `json:"severity"`
+	Type         string `json:"type"`
+	Message      string `json:"message"`
+	Acknowledged bool   `json:"acknowledged"`
+	AssignedTo   string `json:"assignedTo"`
 }
 
 type MetricPoint struct {
@@ -78,7 +81,14 @@ func DashboardHandler(database *db.DB) http.HandlerFunc {
 			SELECT COUNT(*) FILTER (WHERE d.is_monitored),
 			       COUNT(*) FILTER (WHERE d.is_monitored AND l.icmp_status = 1),
 			       COUNT(*) FILTER (WHERE d.is_monitored AND COALESCE(l.icmp_status, 0) = 0),
-			       (SELECT COUNT(*) FROM network_events e JOIN devices ed ON ed.id = e.device_id WHERE e.resolved = FALSE AND %s)
+			       (SELECT COUNT(*) FROM network_events e JOIN devices ed ON ed.id = e.device_id
+			        WHERE e.resolved = FALSE
+			          AND (e.suppressed_until IS NULL OR e.suppressed_until <= NOW())
+			          AND NOT EXISTS (
+			            SELECT 1 FROM alarm_maintenance_windows w
+			            WHERE w.device_id=ed.id AND NOW() BETWEEN w.starts_at AND w.ends_at
+			          )
+			          AND %s)
 			FROM devices d LEFT JOIN latest l ON l.device_id = d.id
 			WHERE %s
 		`, deviceModePredicate("ed"), scope)).Scan(&payload.Overview.Monitored, &payload.Overview.Online, &payload.Overview.Offline, &payload.Overview.OpenAlerts)
@@ -112,12 +122,12 @@ func DashboardHandler(database *db.DB) http.HandlerFunc {
 		}
 		rows.Close()
 
-		eventRows, err := database.Pool.Query(ctx, fmt.Sprintf(`SELECT e.time, COALESCE(d.hostname, 'System'), e.severity, e.event_type, COALESCE(e.message, '') FROM network_events e LEFT JOIN devices d ON d.id=e.device_id WHERE e.resolved=FALSE AND (d.id IS NULL OR %s) ORDER BY e.time DESC LIMIT 20`, deviceModePredicate("d")))
+		eventRows, err := database.Pool.Query(ctx, fmt.Sprintf(`SELECT e.id, e.time, COALESCE(d.hostname, 'System'), e.severity, e.event_type, COALESCE(e.message, ''), e.acknowledged, COALESCE(e.assigned_to,'') FROM network_events e LEFT JOIN devices d ON d.id=e.device_id WHERE e.resolved=FALSE AND (e.suppressed_until IS NULL OR e.suppressed_until <= NOW()) AND NOT EXISTS (SELECT 1 FROM alarm_maintenance_windows w WHERE w.device_id=e.device_id AND NOW() BETWEEN w.starts_at AND w.ends_at) AND (d.id IS NULL OR %s) ORDER BY e.time DESC LIMIT 20`, deviceModePredicate("d")))
 		if err == nil {
 			for eventRows.Next() {
 				var e Event
 				var at time.Time
-				if eventRows.Scan(&at, &e.Device, &e.Severity, &e.Type, &e.Message) == nil {
+				if eventRows.Scan(&e.ID, &at, &e.Device, &e.Severity, &e.Type, &e.Message, &e.Acknowledged, &e.AssignedTo) == nil {
 					e.Time = at.UTC().Format(time.RFC3339)
 					payload.Events = append(payload.Events, e)
 				}

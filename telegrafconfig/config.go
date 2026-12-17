@@ -142,6 +142,11 @@ func render(targets []target) string {
 		b.WriteString("  [[inputs.snmp.field]]\n    name = \"sysUpTime\"\n    oid = \"1.3.6.1.2.1.1.3.0\"\n\n")
 		b.WriteString("  [[inputs.snmp.field]]\n    name = \"sysDescr\"\n    oid = \"1.3.6.1.2.1.1.1.0\"\n")
 		b.WriteString("  [[inputs.snmp.field]]\n    name = \"sysObjectID\"\n    oid = \"1.3.6.1.2.1.1.2.0\"\n\n")
+		b.WriteString("  [[inputs.snmp.table]]\n    name = \"snmp_device_health\"\n")
+		b.WriteString("    [[inputs.snmp.table.field]]\n      name = \"cpu_load_1\"\n      oid = \"1.3.6.1.4.1.9.9.109.1.1.1.1.5\"\n")
+		b.WriteString("    [[inputs.snmp.table.field]]\n      name = \"mem_used_bytes\"\n      oid = \"1.3.6.1.4.1.9.9.48.1.1.1.5\"\n")
+		b.WriteString("    [[inputs.snmp.table.field]]\n      name = \"mem_free_bytes\"\n      oid = \"1.3.6.1.4.1.9.9.48.1.1.1.6\"\n")
+		b.WriteString("\n")
 
 		writeAgentList(&b, "inputs.snmp", group)
 		b.WriteString("  timeout = \"3s\"\n  retries = 2\n")

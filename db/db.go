@@ -130,6 +130,11 @@ var schema = []tableSpec{
 		columns: []columnSpec{
 			{name: "is_monitered", dataType: "BOOLEAN", allowNull: true, dropCol: true},
 			{name: "device_id", dataType: "INT", allowNull: true, dropCol: true},
+			{name: "asset_tag", dataType: "TEXT", allowNull: true},
+			{name: "serial_number", dataType: "TEXT", allowNull: true},
+			{name: "cpu_model", dataType: "TEXT", allowNull: true},
+			{name: "firmware_version", dataType: "TEXT", allowNull: true},
+			{name: "memory_total_kb", dataType: "BIGINT", allowNull: true},
 		},
 	},
 	{
@@ -159,13 +164,24 @@ var schema = []tableSpec{
 		},
 	},
 	{
-		// Ensure the resolution timestamp exists on the alarm-event hypertable.
+		// Alarm lifecycle fields used by acknowledgement, suppression, and resolution.
 		// alarm_id catalog:
 		//   1=device_down  2=link_down  3=high_cpu  4=admin_oper_mismatch
 		//   5=high_memory  6=snmp_failure
 		name: "network_events",
 		columns: []columnSpec{
 			{name: "resolved_at", dataType: "TIMESTAMPTZ", allowNull: true},
+			{name: "resolution_note", dataType: "TEXT", allowNull: true},
+			{name: "acknowledged", dataType: "BOOLEAN", allowNull: false},
+			{name: "acknowledged_at", dataType: "TIMESTAMPTZ", allowNull: true},
+			{name: "acknowledged_by", dataType: "TEXT", allowNull: true},
+			{name: "suppressed_until", dataType: "TIMESTAMPTZ", allowNull: true},
+			{name: "suppression_reason", dataType: "TEXT", allowNull: true},
+			{name: "assigned_to", dataType: "TEXT", allowNull: true},
+			{name: "assigned_at", dataType: "TIMESTAMPTZ", allowNull: true},
+			{name: "assigned_by", dataType: "TEXT", allowNull: true},
+			{name: "source", dataType: "TEXT", allowNull: false},
+			{name: "source_payload", dataType: "TEXT", allowNull: true},
 		},
 	},
 	{
@@ -265,6 +281,83 @@ func RunMigrations(ctx context.Context, database *DB, logger *slog.Logger) error
 			return fmt.Errorf("schema sync failed on table '%s': %w", table.name, err)
 		}
 	}
+	if _, err := database.Pool.Exec(ctx, `ALTER TABLE network_events ADD COLUMN IF NOT EXISTS id BIGSERIAL`); err != nil {
+		return fmt.Errorf("network event identity migration failed: %w", err)
+	}
+	if _, err := database.Pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS alarm_maintenance_windows (
+			id BIGSERIAL PRIMARY KEY,
+			name TEXT NOT NULL,
+			device_id INT REFERENCES devices(id) ON DELETE CASCADE,
+			starts_at TIMESTAMPTZ NOT NULL,
+			ends_at TIMESTAMPTZ NOT NULL,
+			reason TEXT,
+			created_by TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			CHECK (ends_at > starts_at)
+		)
+	`); err != nil {
+		return fmt.Errorf("alarm maintenance schema synchronization failed: %w", err)
+	}
+	if _, err := database.Pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS notification_policies (
+			id BIGSERIAL PRIMARY KEY,
+			name TEXT NOT NULL,
+			enabled BOOLEAN NOT NULL DEFAULT TRUE,
+			severity_filter TEXT NOT NULL DEFAULT 'ALL',
+			target_type TEXT NOT NULL,
+			target TEXT NOT NULL,
+			created_by TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+		CREATE TABLE IF NOT EXISTS notification_deliveries (
+			id BIGSERIAL PRIMARY KEY,
+			policy_id BIGINT REFERENCES notification_policies(id) ON DELETE CASCADE,
+			alarm_id BIGINT,
+			status TEXT NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			last_attempt_at TIMESTAMPTZ,
+			error TEXT,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+	`); err != nil {
+		return fmt.Errorf("notification schema synchronization failed: %w", err)
+	}
+	if _, err := database.Pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS discovery_rules (
+			id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, cidr TEXT NOT NULL,
+			snmp_community TEXT NOT NULL DEFAULT 'public', snmp_version TEXT NOT NULL DEFAULT 'v2c',
+			enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+		CREATE TABLE IF NOT EXISTS dynamic_groups (
+			id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, match_field TEXT NOT NULL,
+			match_value TEXT NOT NULL, created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+		CREATE TABLE IF NOT EXISTS dashboard_layouts (
+			id BIGSERIAL PRIMARY KEY, owner_name TEXT NOT NULL, name TEXT NOT NULL,
+			layout_json JSONB NOT NULL DEFAULT '[]'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE(owner_name,name)
+		);
+		CREATE TABLE IF NOT EXISTS configuration_archives (
+			id BIGSERIAL PRIMARY KEY, device_id INT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+			captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), source TEXT NOT NULL, size_bytes BIGINT NOT NULL DEFAULT 0,
+			checksum TEXT, firmware_version TEXT, content_encrypted BOOLEAN NOT NULL DEFAULT FALSE,
+			content TEXT, created_by TEXT NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS flow_samples (
+			time TIMESTAMPTZ NOT NULL, device_id INT REFERENCES devices(id) ON DELETE CASCADE,
+			source_address INET, destination_address INET, source_port INT, destination_port INT,
+			protocol TEXT, bytes BIGINT NOT NULL DEFAULT 0, packets BIGINT NOT NULL DEFAULT 0
+		);
+		CREATE TABLE IF NOT EXISTS firmware_images (
+			id BIGSERIAL PRIMARY KEY, vendor TEXT NOT NULL, model TEXT NOT NULL,
+			firmware_version TEXT NOT NULL, image_uri TEXT, checksum TEXT,
+			approved BOOLEAN NOT NULL DEFAULT FALSE, created_by TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+	`); err != nil {
+		return fmt.Errorf("product feature schema synchronization failed: %w", err)
+	}
 	authSchema := []string{
 		`CREATE TABLE IF NOT EXISTS auth_roles (
 			id BIGSERIAL PRIMARY KEY,
@@ -328,7 +421,9 @@ func RunMigrations(ctx context.Context, database *DB, logger *slog.Logger) error
 			cpu_idle DOUBLE PRECISION,
 			cpu_load_1 DOUBLE PRECISION,
 			mem_total_kb BIGINT,
-			mem_available_kb BIGINT
+			mem_available_kb BIGINT,
+			mem_used_bytes BIGINT,
+			mem_free_bytes BIGINT
 		);
 	`); err != nil {
 		return fmt.Errorf("SNMP identity schema synchronization failed: %w", err)
@@ -337,7 +432,13 @@ func RunMigrations(ctx context.Context, database *DB, logger *slog.Logger) error
 		ALTER TABLE snmp_device_health
 			ADD COLUMN IF NOT EXISTS "sysUpTime" BIGINT,
 			ADD COLUMN IF NOT EXISTS "sysDescr" TEXT,
-			ADD COLUMN IF NOT EXISTS "sysObjectID" TEXT
+			ADD COLUMN IF NOT EXISTS "sysObjectID" TEXT,
+			ADD COLUMN IF NOT EXISTS cpu_idle DOUBLE PRECISION,
+			ADD COLUMN IF NOT EXISTS cpu_load_1 DOUBLE PRECISION,
+			ADD COLUMN IF NOT EXISTS mem_total_kb BIGINT,
+			ADD COLUMN IF NOT EXISTS mem_available_kb BIGINT,
+			ADD COLUMN IF NOT EXISTS mem_used_bytes BIGINT,
+			ADD COLUMN IF NOT EXISTS mem_free_bytes BIGINT
 	`); err != nil {
 		return fmt.Errorf("SNMP identity columns synchronization failed: %w", err)
 	}
