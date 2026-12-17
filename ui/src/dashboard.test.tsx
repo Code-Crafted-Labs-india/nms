@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dashboardApi, type DashboardData } from './api'
-import { Overview, TopologyMap } from './App'
+import { Overview, TopologyMap } from './components/dashboard'
 
 const data:DashboardData = {
   generatedAt:'2026-01-01T00:00:00Z',
